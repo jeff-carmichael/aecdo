@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import {
   DEFAULT_MARKUP_SET,
   MARKUP_KINDS,
+  editSavedMarkup,
   listSavedMarkups,
   markupCopyPath,
   markupHistory,
@@ -59,6 +60,8 @@ export interface HistoryEntry {
   current: boolean;
 }
 
+export type ListedMarkup = SavedMarkup & { sheetNumber: string; describe: string };
+
 /** Quick picks when starting a set. */
 export const SUGGESTED_SETS = ["Code review", "Coordination", "QA", "Client comments", "Punch list", "RFIs"];
 
@@ -69,6 +72,12 @@ export interface MarkupDeps {
   target(): ViewTarget | { error: string };
   exists?: (path: string) => boolean;
   now?: () => Date;
+}
+
+/** A markup's text on one line, cut to fit a list. */
+function short(text: string): string {
+  const line = text.replace(/\s+/g, " ");
+  return line.length > 70 ? `${line.slice(0, 69)}…` : line;
 }
 
 const slugTitle = (slug: string) => (slug ? slug.charAt(0).toUpperCase() + slug.slice(1).replace(/-/g, " ") : DEFAULT_MARKUP_SET);
@@ -321,18 +330,16 @@ export class MarkupSession {
 
   describe(m: Markup): string {
     const where = m.label ? ` on ${m.label}` : ` at [${m.bbox.map(Math.round).join(", ")}]`;
-    const text = m.text.replace(/\s+/g, " ");
-    return `${m.kind} ${m.sheetNumber}${where}: ${text.length > 70 ? `${text.slice(0, 69)}…` : text}`;
+    return `${m.kind} ${m.sheetNumber}${where}: ${short(m.text)}`;
   }
 
   /** aecdo's markups in the copy, in page order. */
-  async list(): Promise<(SavedMarkup & { sheetNumber: string; describe: string })[]> {
+  async list(): Promise<ListedMarkup[]> {
     const copy = this.savedCopy();
     if (!copy) return [];
     return (await listSavedMarkups(copy)).map((m) => {
       const sheetNumber = (this.data.sheets ?? []).find((s) => s.pageIndex === m.pageIndex)?.sheetNumber ?? `page ${m.pageIndex + 1}`;
-      const text = m.text.replace(/\s+/g, " ");
-      return { ...m, sheetNumber, describe: `${m.kind} ${sheetNumber}: ${text.length > 70 ? `${text.slice(0, 69)}…` : text}` };
+      return { ...m, sheetNumber, describe: `${m.kind} ${sheetNumber}: ${short(m.text)}` };
     });
   }
 
@@ -345,18 +352,50 @@ export class MarkupSession {
     return [head, `${all.length} markup${all.length === 1 ? "" : "s"}:`, ...all.map((m, i) => `${i + 1}. ${m.describe}`)];
   }
 
-  /** Deletes markup `n` (1-based, as numbered by list()), or all of them when n is undefined. */
-  async remove(n?: number): Promise<string> {
+  /** Markup `which`: its number as list() numbers them (from 1), or its name. */
+  private async find(which: number | string): Promise<ListedMarkup> {
+    const all = await this.list();
+    const one = typeof which === "number" ? all[which - 1] : all.find((m) => m.name === which);
+    if (!one) {
+      if (typeof which === "string") throw new Error("That markup isn't in this set any more.");
+      throw new Error(all.length ? `No markup ${which}. There ${all.length === 1 ? "is" : "are"} ${all.length}.` : "There are no markups in this set.");
+    }
+    return one;
+  }
+
+  /** Deletes markup `which` (its number from list(), from 1, or its name), or all of them when it's undefined. */
+  async remove(which?: number | string): Promise<string> {
     return this.write(async () => {
-      const all = await this.list();
       const copy = this.savedCopy();
-      if (!copy || all.length === 0) return "There are no markups to delete.";
-      const one = n === undefined ? undefined : all[n - 1];
-      if (n !== undefined && !one) throw new Error(`No markup ${n}. There ${all.length === 1 ? "is" : "are"} ${all.length}.`);
-      const text = one ? `Deleted ${one.describe}` : `Deleted all ${all.length} markup${all.length === 1 ? "" : "s"}`;
-      const { removed, record } = await removeSavedMarkups(copy, one ? new Set([one.name]) : undefined, this.note("delete", text));
+      if (which === undefined) {
+        const all = await this.list();
+        if (!copy || all.length === 0) return "There are no markups to delete.";
+        const text = `Deleted all ${all.length} markup${all.length === 1 ? "" : "s"}`;
+        const { removed, record } = await removeSavedMarkups(copy, undefined, this.note("delete", text));
+        if (record) this.saves.push(record);
+        return `Deleted ${removed} markup${removed === 1 ? "" : "s"}.`;
+      }
+      if (!copy) return "There are no markups to delete.";
+      const one = await this.find(which);
+      const text = `Deleted ${one.describe}`;
+      const { record } = await removeSavedMarkups(copy, new Set([one.name]), this.note("delete", text));
       if (record) this.saves.push(record);
-      return one ? `Deleted ${one.describe}` : `Deleted ${removed} markup${removed === 1 ? "" : "s"}.`;
+      return text;
+    });
+  }
+
+  /** Changes the text of markup `which` (its number from list(), from 1, or its name). */
+  async edit(which: number | string, text: string): Promise<string> {
+    return this.write(async () => {
+      const value = text.trim();
+      if (!value) throw new Error("A markup needs some text. To take it off, delete it.");
+      const copy = this.savedCopy();
+      if (!copy) throw new Error("There are no markups in this set.");
+      const one = await this.find(which);
+      if (one.text === value) return "No change.";
+      const said = `${one.kind} ${one.sheetNumber}: ${short(value)}`;
+      this.saves.push(await editSavedMarkup(copy, one.name, value, this.note("edit", `Edited ${said}`), this.deps.now?.()));
+      return `Edited ${said}`;
     });
   }
 

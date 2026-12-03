@@ -58,6 +58,8 @@ export interface AssistantMarkups {
   /** The markups, numbered from 1. */
   lines(): Promise<string[]>;
   remove(n: number): Promise<string>;
+  /** Changes markup `n`'s text. */
+  edit(n: number, text: string): Promise<string>;
   outPath(): string;
 }
 
@@ -123,7 +125,7 @@ You can move around with the navigate tool, using the same commands the user typ
 Use list_sheets and read_sheet to look at other sheets without moving the user.
 ${host.showPage ? `${showPage}
 ` : ""}
-${host.markups ? `add_markup adds a markup to the PDF, the kind people draw in Bluebeam or Acrobat: "cloud" around a problem area, "callout" (a text box with a leader arrow pointing at it), or "note" (a sticky-note icon holding longer text). By default it marks the current selection (navigate to the item first, as for show_page); or pass a bbox in the same units as the data, plus the sheet. Write the text as a short review comment a reviewer would leave, e.g. "Door 209B is not in the door schedule (A601)." ${saving} Use list_markups and remove_markup to review or take markups back. Only add markups when the user asks for them.
+${host.markups ? `add_markup adds a markup to the PDF, the kind people draw in Bluebeam or Acrobat: "cloud" around a problem area, "callout" (a text box with a leader arrow pointing at it), or "note" (a sticky-note icon holding longer text). By default it marks the current selection (navigate to the item first, as for show_page); or pass a bbox in the same units as the data, plus the sheet. Write the text as a short review comment a reviewer would leave, e.g. "Door 209B is not in the door schedule (A601)." ${saving} Use list_markups, edit_markup, and remove_markup to review, reword, or take markups back. Only add markups when the user asks for them.
 ` : ""}
 You can write files in the current folder (${host.cwd}):
 - append_note adds Markdown to ${DEFAULT_NOTES_FILE} (or another .md file). Use it when the user asks you to note, record or remember something.
@@ -434,6 +436,18 @@ function markupTools(host: AssistantHost, markups: AssistantMarkups, T: typeof i
         const r = await markups.remove(params.number);
         host.print(`  ✎ ${r}`);
         return text(`${r}. The others are renumbered.`);
+      },
+    }),
+    defineTool({
+      name: "edit_markup",
+      label: "Edit markup",
+      description: "Change the text of a markup, by its number from list_markups. A callout's box is redrawn around the new text.",
+      parameters: T.Object({ number: T.Number(), text: T.String() }),
+      executionMode: "sequential",
+      execute: async (_id, params: { number: number; text: string }) => {
+        const r = await markups.edit(params.number, params.text);
+        host.print(`  ✎ ${r}`);
+        return text(r);
       },
     }),
   ];
