@@ -32,7 +32,7 @@ Open a sheet, then a drawing, a layer, an item. What you pick is outlined on the
 | <kbd>o</kbd> | Open another set |
 | <kbd>,</kbd> | Settings |
 
-The mouse works too. Click a box on the PDF to open it.
+The mouse works too. Click a box on the PDF to open it. Click a [markup](markups.md#change-or-delete-a-markup) to select it, then press <kbd>Delete</kbd> to remove it or click it again to change its text.
 
 An open note or table has a **Copy** button. A table copies as cells, so it pastes straight into Excel or Google Sheets.
 

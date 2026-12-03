@@ -186,7 +186,7 @@ test("folder instructions are optional and capped", async () => {
   assert.equal(big.text.length, 20_000);
 });
 
-test("the assistant's markups are saved at once and it can list and remove them", async () => {
+test("the assistant's markups are saved at once and it can list, edit, and remove them", async () => {
   const { explorer, host, faux, models, out } = setup();
   const added: unknown[] = [];
   const saved: Markup[] = [];
@@ -201,6 +201,10 @@ test("the assistant's markups are saved at once and it can list and remove them"
     describe,
     lines: () => Promise.resolve(saved.map((m, i) => `${i + 1}. ${describe(m)}`)),
     remove: (n) => Promise.resolve(`Deleted ${describe(saved.splice(n - 1, 1)[0])}`),
+    edit: (n, text) => {
+      saved[n - 1].text = text;
+      return Promise.resolve(`Edited ${describe(saved[n - 1])}`);
+    },
     outPath: () => "/plans/set-markups.pdf",
     useSet: (name) => ({ name, file: "set-markups-qa.pdf", exists: false }),
   };
@@ -220,6 +224,10 @@ test("the assistant's markups are saved at once and it can list and remove them"
     },
     (context) => {
       lastResult(context);
+      return fauxAssistantMessage([fauxToolCall("edit_markup", { number: 1, text: "Wall type W3 missing" })], { stopReason: "toolUse" });
+    },
+    (context) => {
+      lastResult(context);
       return fauxAssistantMessage([fauxToolCall("remove_markup", { number: 1 })], { stopReason: "toolUse" });
     },
     (context) => {
@@ -234,7 +242,8 @@ test("the assistant's markups are saved at once and it can list and remove them"
   assert.deepEqual(added, [{ kind: "cloud", text: "Wall type missing" }]);
   assert.match(results[0], /Added cloud A101: Wall type missing\. Saved to \/plans\/set-markups\.pdf; it shows on the PDF pane now/);
   assert.equal(results[1], "1. cloud A101: Wall type missing");
-  assert.match(results[2], /^Deleted cloud A101: Wall type missing/);
+  assert.equal(results[2], "Edited cloud A101: Wall type W3 missing");
+  assert.match(results[3], /^Deleted cloud A101: Wall type W3 missing/);
   assert.equal(saved.length, 0);
   assert.match(out.join(""), /✎ Added cloud A101/);
   assert.ok(!buildTools({ ...host, markups: undefined }, Type).some((t) => t.name === "add_markup"));

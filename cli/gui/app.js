@@ -48,6 +48,10 @@ const pdf = new PdfView($("pdf-stage"), {
   onBoxClick: (box) => {
     if (box.command) void openRow({ command: box.command, box });
   },
+  onMarkupClick: (m) => {
+    if (m && m.name === pdf.selectedMarkup) return editSelectedMarkup();
+    selectMarkup(m?.name);
+  },
   onRect: (bbox, pageIndex) => {
     const sheet = set?.sheets.find((/** @type {any} */ s) => s.p === pageIndex);
     if (sheet) markupDialog({ bbox, sheet: sheet.n, label: `the area you drew on ${sheet.n}` });
@@ -465,6 +469,7 @@ function setFocus(f) {
   if (f === "main" && !state?.sheet) f = "sheets";
   if (f === "chat") openChat();
   if (f !== "sheets") stopPickingSet();
+  if (f !== "pdf" && pdf.selectedMarkup) pdf.selectMarkup(undefined);
   const leavingPreview = focus === "sheets" && f !== "sheets";
   focus = f;
   for (const p of document.querySelectorAll(".pane")) p.classList.toggle("focused", /** @type {HTMLElement} */ (p).dataset.focus === f);
@@ -496,7 +501,7 @@ function cycleFocus(/** @type {number} */ dir) {
 }
 
 function renderHints() {
-  let hints = (pickingSet ? HINTS.sets : focus === "chat" && chat.typing ? HINTS.chatInput : HINTS[focus]) ?? [];
+  let hints = (pickingSet ? HINTS.sets : focus === "chat" && chat.typing ? HINTS.chatInput : focus === "pdf" && pdf.selectedMarkup ? HINTS.markup : HINTS[focus]) ?? [];
   if (focus === "sheets" && !pickingSet && find.value.trim()) hints = [...hints, ["Esc", "show all sheets"]];
   $("hints").innerHTML = hints.map(([k, v]) => `<span><kbd>${esc(k)}</kbd> ${esc(v)}</span>`).join("");
 }
@@ -709,7 +714,7 @@ function toggleChat() {
 /**
  * @typedef {{ slug: string, name: string, file: string, exists: boolean, current: boolean }} MarkupSet
  * @typedef {{ step: number, text: string, time?: string, current: boolean }} HistoryEntry
- * @typedef {{ file?: string, set?: string, sets: MarkupSet[], original?: boolean, suggested: string[], markups: { describe: string, sheetNumber: string }[], history: HistoryEntry[], historyNote?: string, error?: string }} MarkupsInfo
+ * @typedef {{ file?: string, set?: string, sets: MarkupSet[], original?: boolean, suggested: string[], markups: { name: string, kind: string, text: string, describe: string, sheetNumber: string, pageIndex: number, bbox?: [number, number, number, number] }[], history: HistoryEntry[], historyNote?: string, error?: string }} MarkupsInfo
  */
 
 /** @type {MarkupsInfo} */
@@ -727,8 +732,43 @@ async function refreshMarkups() {
   fillSetSelect(picker, info, false);
   picker.insertAdjacentHTML("afterbegin", `<option value="">Original</option>`);
   if (info.original) picker.value = "";
+  pdf.setMarkups(info.original ? [] : info.markups);
+  renderHints();
   $("pdf-sets").hidden = info.sets.length === 0 && !!info.error;
   if (modal?.kind === "markups") modal.update?.(info);
+}
+
+/** Selects a markup on the PDF (or none), so Delete removes it and a second click edits its text. */
+function selectMarkup(/** @type {string | undefined} */ name) {
+  pdf.selectMarkup(name);
+  if (name && focus !== "pdf") setFocus("pdf");
+  else renderHints();
+}
+
+function editSelectedMarkup() {
+  const m = pdf.selected;
+  if (!m) return;
+  pdf.editMarkup(m, (text) => {
+    $("pdf-stage").focus({ preventScroll: true });
+    if (text === undefined || text.trim() === m.text.trim()) return;
+    if (!text.trim()) return toast("A markup needs some text. To take it off, press Delete.", "warn");
+    api("api/markups", { action: "edit", markup: m.name, text }).then(
+      (r) => toast(`${r.message}. Press m to undo.`),
+      (err) => toast(/** @type {Error} */ (err).message, "warn")
+    );
+  });
+}
+
+async function deleteSelectedMarkup() {
+  const name = pdf.selectedMarkup;
+  if (!name) return;
+  pdf.selectMarkup(undefined);
+  renderHints();
+  try {
+    toast(`${(await api("api/markups", { action: "delete", markup: name })).message}. Press m to undo.`);
+  } catch (err) {
+    toast(/** @type {Error} */ (err).message, "warn");
+  }
 }
 
 /** Suggested set names that aren't taken yet. */
@@ -1847,6 +1887,21 @@ function onKey(e) {
   const k = e.key;
   const list = focus === "sheets" ? sheetList : mainList;
   const handled = () => e.preventDefault();
+
+  if (focus === "pdf" && pdf.selectedMarkup) {
+    if (k === "Delete" || k === "Backspace") {
+      handled();
+      return void deleteSelectedMarkup();
+    }
+    if (k === "Enter") {
+      handled();
+      return editSelectedMarkup();
+    }
+    if (k === "Escape") {
+      handled();
+      return selectMarkup(undefined);
+    }
+  }
 
   if (pickingSet && focus === "sheets") {
     if (setKey(k)) return handled();

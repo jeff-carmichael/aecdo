@@ -191,7 +191,8 @@ function routes(app: GuiApp): Record<string, Handler> {
     "POST /api/markups": async (b) => {
       const num = (k: string) => (typeof b[k] === "number" ? b[k] : undefined);
       try {
-        const opts = { index: num("index"), step: num("step"), ...(typeof b.name === "string" ? { name: b.name } : {}) };
+        const opt = (k: string) => (typeof b[k] === "string" ? { [k]: b[k] } : {});
+        const opts = { index: num("index"), step: num("step"), ...opt("name"), ...opt("markup"), ...opt("text") };
         return { message: await session(app).markupsAction(str(b, "action"), opts) };
       } catch (err) {
         if (err instanceof HttpError) throw err;

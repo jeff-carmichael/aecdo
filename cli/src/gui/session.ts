@@ -257,8 +257,14 @@ class GuiMarkups extends MarkupSession {
     return m;
   }
 
-  override async remove(n?: number): Promise<string> {
-    const r = await super.remove(n);
+  override async remove(which?: number | string): Promise<string> {
+    const r = await super.remove(which);
+    this.onChange();
+    return r;
+  }
+
+  override async edit(which: number | string, text: string): Promise<string> {
+    const r = await super.edit(which, text);
     this.onChange();
     return r;
   }
@@ -296,7 +302,7 @@ export interface MarkupsInfo {
   /** The pane shows the original PDF, picked in its version menu. */
   original?: boolean;
   suggested: string[];
-  markups: { describe: string; sheetNumber: string; pageIndex: number }[];
+  markups: { name: string; kind: string; text: string; describe: string; sheetNumber: string; pageIndex: number; bbox?: BBox }[];
   history: HistoryEntry[];
   historyNote?: string;
   error?: string;
@@ -322,6 +328,8 @@ function toolNote(name: string, args: unknown): string {
       return `Switching to the ${s("name")} markups`;
     case "remove_markup":
       return "Removing a markup";
+    case "edit_markup":
+      return "Editing a markup";
     case "append_note":
       return `Writing to ${s("file") || "notes.md"}`;
     default: {
@@ -622,7 +630,7 @@ export class GuiSession {
   async markupsInfo(): Promise<MarkupsInfo> {
     const empty = { sets: [], suggested: SUGGESTED_SETS, markups: [], history: [] };
     try {
-      const markups = (await this.markups.list()).map(({ describe, sheetNumber, pageIndex }) => ({ describe, sheetNumber, pageIndex }));
+      const markups = (await this.markups.list()).map(({ name, kind, text, describe, sheetNumber, pageIndex, bbox }) => ({ name, kind, text, describe, sheetNumber, pageIndex, ...(bbox ? { bbox } : {}) }));
       const history = await this.markups.history();
       return {
         ...empty,
@@ -640,16 +648,22 @@ export class GuiSession {
   }
 
   /**
-   * "undo"; "delete" markup `index` (1-based; every markup when left out); "set" to switch to (or
+   * "undo"; "delete" the markup named `markup`, or number `index` (1-based; every markup when both
+   * are left out); "edit" one of them to say `text`; "set" to switch to (or
    * start) the set called `name`; "original" to show the source PDF until a set is picked or a
    * markup changes; "rename" the current set to `name`; "restore" history `step`.
    */
-  async markupsAction(action: string, opts: { index?: number; name?: string; step?: number } = {}): Promise<string> {
+  async markupsAction(action: string, opts: { index?: number; markup?: string; name?: string; step?: number; text?: string } = {}): Promise<string> {
     switch (action) {
       case "undo":
         return this.markups.undo();
       case "delete":
-        return this.markups.remove(opts.index);
+        return this.markups.remove(opts.markup ?? opts.index);
+      case "edit": {
+        const which = opts.markup ?? opts.index;
+        if (which === undefined) throw new Error("Which markup?");
+        return this.markups.edit(which, opts.text ?? "");
+      }
       case "original":
         if (!this.showOriginal) {
           this.showOriginal = true;

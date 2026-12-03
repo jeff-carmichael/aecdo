@@ -81,6 +81,29 @@ export function bboxToUserSpace(bbox: BBox, page: Box, rotation: number): Box {
   return { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) };
 }
 
+/** The reverse of bboxToUserSpace: a point in the page's user space → points from the top-left of the page as displayed. */
+export function userToDisplay(px: number, py: number, page: Box, rotation: number): [number, number] {
+  const r = ((Math.round(rotation / 90) * 90) % 360 + 360) % 360;
+  const { x, y, width: w, height: h } = page;
+  switch (r) {
+    case 90:
+      return [py - y, px - x];
+    case 180:
+      return [x + w - px, py - y];
+    case 270:
+      return [y + h - py, x + w - px];
+    default:
+      return [px - x, y + h - py];
+  }
+}
+
+/** A user-space rectangle ([x0, y0, x1, y1], as in /Rect) as a bbox on the page as displayed. */
+export function userRectToBBox(rect: [number, number, number, number], page: Box, rotation: number): BBox {
+  const [ax, ay] = userToDisplay(rect[0], rect[1], page, rotation);
+  const [bx, by] = userToDisplay(rect[2], rect[3], page, rotation);
+  return [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
+}
+
 /** Size of the page as displayed, in points. */
 export function displaySize(page: Box, rotation: number): { width: number; height: number } {
   const turned = Math.abs(Math.round(rotation / 90)) % 2 === 1;

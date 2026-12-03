@@ -769,6 +769,49 @@ body.resizing #pdf-stage {
   }
 }
 
+.pdf-overlay .markup {
+  stroke: transparent;
+  pointer-events: all;
+  cursor: pointer;
+}
+
+.pdf-overlay .markup.kind-cloud {
+  pointer-events: stroke;
+  stroke-width: 14px;
+}
+
+.pdf-overlay .markup:hover {
+  stroke: color-mix(in srgb, var(--box) 55%, transparent);
+  stroke-width: 1.5px;
+  stroke-dasharray: 4 3;
+}
+
+.pdf-overlay .markup.selected {
+  stroke: var(--box);
+  stroke-width: 2px;
+  stroke-dasharray: 6 3;
+  fill: color-mix(in srgb, var(--box) 6%, transparent);
+  cursor: text;
+}
+
+.markup-editor {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  max-width: calc(100% - 16px);
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--panel);
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  resize: vertical;
+  outline: none;
+}
+
 .pdf-band {
   position: absolute;
   border: 2px dashed #c2185b;

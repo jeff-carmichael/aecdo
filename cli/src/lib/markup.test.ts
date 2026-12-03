@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { PDFDocument, PDFName, PDFDict, PDFHexString, PDFNumber, PDFString, degrees } from "pdf-lib";
 import {
   displayUpToUser,
+  editSavedMarkup,
   listSavedMarkups,
   markupCopyPath,
   markupHistory,
@@ -256,6 +257,52 @@ test("remove takes out aecdo's markups and replies to them, keeps other people's
     await undoSave(record!);
     assert.ok((await readFile(src)).equals(before));
     assert.equal((await removeSavedMarkups(join(dir, "plans.pdf"))).removed, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("edit changes a markup's text as a new step; a callout's box stays put; history brings the old text back", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aecdo-markup-"));
+  try {
+    const src = join(dir, "plans.pdf");
+    await sourcePdf(src, true);
+    const out = join(dir, "plans-markups.pdf");
+    const marks = ROTATIONS.map((_, i) => markup(i % 2 ? "note" : "callout", i));
+    marks.push(markup("cloud", 0, [100, 100, 300, 200]));
+    const note = (text: string) => ({ op: "edit" as const, set: "Markups", text, time: "2026-12-03T00:00:00Z" });
+    await saveMarkups({ sourcePdf: src, outPath: out, markups: marks, note: { ...note("added"), op: "add" } });
+    const before = await listSavedMarkups(out);
+    const cloud = before.find((m) => m.kind === "cloud")!;
+    assert.ok(cloud.bbox![0] < 100 && cloud.bbox![2] > 300 && cloud.bbox![1] < 100 && cloud.bbox![3] > 200, "a cloud's box is around what it clouds");
+    for (const m of before) {
+      assert.ok(m.bbox, `${m.kind} on page ${m.pageIndex} has a box`);
+      if (m.kind === "callout") assert.ok(m.bbox[2] <= 800 || m.bbox[0] >= 1400 || m.bbox[3] <= 400 || m.bbox[1] >= 900, "the callout's box is its text box, beside the target");
+    }
+
+    for (const m of before) {
+      const record = await editSavedMarkup(out, m.name, `${m.text}, reworded with a much longer comment than before`, note(`Edited ${m.name}`));
+      assert.equal(record.path, out);
+    }
+    const after = await listSavedMarkups(out);
+    assert.deepEqual(after.map((m) => m.name), before.map((m) => m.name), "same markups, same order");
+    after.forEach((m, i) => {
+      assert.equal(m.text, `${before[i].text}, reworded with a much longer comment than before`);
+      if (m.kind === "callout") {
+        assert.deepEqual(m.bbox!.slice(0, 2).map(Math.round), before[i].bbox!.slice(0, 2).map(Math.round), `callout on page ${m.pageIndex} keeps its corner`);
+        assert.ok(m.bbox![2] - m.bbox![0] > before[i].bbox![2] - before[i].bbox![0] || m.bbox![3] - m.bbox![1] > before[i].bbox![3] - before[i].bbox![1], "and grows to fit");
+      } else {
+        assert.deepEqual(m.bbox, before[i].bbox);
+      }
+    });
+    checkNewestXref(await readFile(out));
+    await assert.rejects(editSavedMarkup(out, "aecdo-gone", "x"), /isn't in the file/);
+
+    const { steps } = markupHistory(await readFile(out));
+    assert.equal(steps.length, 1 + before.length);
+    assert.equal(steps[1].op, "edit");
+    await restoreMarkups(out, steps[0].end, { ...note("back"), op: "restore" });
+    assert.deepEqual((await listSavedMarkups(out)).map((m) => m.text), before.map((m) => m.text));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

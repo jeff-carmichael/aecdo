@@ -138,3 +138,31 @@ test("markup sets: each is its own copy; the name is kept; history goes back and
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("edit and delete a markup by its name, each a step in the history that undo takes back", async () => {
+  const { dir, explorer, session } = await setup();
+  try {
+    explorer.handle("A101");
+    explorer.handle("1");
+    await session.add({ kind: "callout", text: "First" });
+    await session.add({ kind: "cloud", text: "Second" });
+    const [first, second] = await session.list();
+    assert.ok(first.bbox && second.bbox);
+
+    assert.equal(await session.edit(first.name, "  First, reworded  "), "Edited callout A101: First, reworded");
+    assert.equal(await session.edit(first.name, "First, reworded"), "No change.");
+    await assert.rejects(session.edit(first.name, " "), /needs some text/);
+    assert.equal(await session.remove(second.name), "Deleted cloud A101: Second");
+    await assert.rejects(session.remove(second.name), /isn't in this set any more/);
+    assert.deepEqual((await session.list()).map((m) => [m.name, m.text]), [[first.name, "First, reworded"]]);
+
+    const { steps } = await session.history();
+    assert.deepEqual(steps.slice(0, 2).map((s) => s.text), ["Deleted cloud A101: Second", "Edited callout A101: First, reworded"]);
+
+    await session.undo();
+    await session.undo();
+    assert.deepEqual((await session.list()).map((m) => m.text), ["First", "Second"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

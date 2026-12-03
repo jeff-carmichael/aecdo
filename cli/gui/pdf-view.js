@@ -24,12 +24,14 @@ export function loadPdfjs() {
  * @typedef {[number, number, number, number]} BBox
  * @typedef {{ bbox: BBox, pageIndex: number, id?: string, kind?: string, label?: string, command?: string }} Box
  * @typedef {{ s: number, tx: number, ty: number }} View
+ * @typedef {{ name: string, kind: string, text: string, pageIndex: number, bbox?: BBox }} PdfMarkup
  */
 
 export class PdfView {
   /**
    * @param {HTMLElement} stage
-   * @param {{ onBoxClick?: (box: Box) => void, onRect?: (bbox: BBox, pageIndex: number) => void, onStatus?: (text: string) => void, onZoom?: (scale: number) => void }} hooks
+   * @param {{ onBoxClick?: (box: Box) => void, onMarkupClick?: (markup: PdfMarkup | undefined) => void, onRect?: (bbox: BBox, pageIndex: number) => void, onStatus?: (text: string) => void, onZoom?: (scale: number) => void }} hooks
+   *   `onMarkupClick` gets the markup clicked, or undefined for a click off every markup while one is selected
    */
   constructor(stage, hooks = {}) {
     this.stage = stage;
@@ -51,6 +53,12 @@ export class PdfView {
     this.target = undefined;
     /** @type {Box | undefined} */
     this.hover = undefined;
+    /** @type {PdfMarkup[]} the markups in the file shown, so they can be picked with the mouse */
+    this.markups = [];
+    /** @type {string | undefined} name of the selected markup */
+    this.selectedMarkup = undefined;
+    /** @type {{ el: HTMLTextAreaElement, bbox: BBox, pageIndex: number } | undefined} */
+    this.editor = undefined;
     this.renderToken = 0;
     /** @type {any} */
     this.baseTask = undefined;
@@ -180,6 +188,10 @@ export class PdfView {
    * @param {number} pageIndex
    */
   swapBase(canvas, pageIndex) {
+    if (this.pageIndex >= 0 && pageIndex !== this.pageIndex) {
+      this.selectedMarkup = undefined;
+      this.closeEditor();
+    }
     this.base.replaceWith(canvas);
     this.base = canvas;
     this.page.hidden = false;
@@ -306,6 +318,7 @@ export class PdfView {
       this.detail.style.transform = `translate(${tx - d.tx * k}px, ${ty - d.ty * k}px) scale(${k})`;
     }
     this.hooks.onZoom?.(s);
+    this.placeEditor();
     this.scheduleDetail();
   }
 
@@ -463,6 +476,123 @@ export class PdfView {
     }
     if (this.target?.bbox && this.target.pageIndex === page) rect(this.target.bbox, "target");
     if (this.hover?.bbox && this.hover.pageIndex === page && this.hover.id !== this.target?.id) rect(this.hover.bbox, "hover");
+    for (const m of this.markups) {
+      if (m.pageIndex !== page || !m.bbox) continue;
+      const pad = 2;
+      const r = rect([m.bbox[0] - pad, m.bbox[1] - pad, m.bbox[2] + pad, m.bbox[3] + pad], `markup kind-${m.kind}${m.name === this.selectedMarkup ? " selected" : ""}`);
+      const t = document.createElementNS(SVG, "title");
+      t.textContent = m.name === this.selectedMarkup ? `${m.text}\n\nClick to edit the text, Delete to remove it` : `${m.text}\n\nClick to select`;
+      r.append(t);
+    }
+  }
+
+  // ── Markups ────────────────────────────────────────────
+
+  /** @param {PdfMarkup[]} markups */
+  setMarkups(markups) {
+    this.markups = markups;
+    if (this.selectedMarkup && !markups.some((m) => m.name === this.selectedMarkup)) this.selectedMarkup = undefined;
+    this.drawOverlay();
+  }
+
+  /** @param {string | undefined} name */
+  selectMarkup(name) {
+    this.selectedMarkup = name;
+    this.drawOverlay();
+  }
+
+  get selected() {
+    return this.markups.find((m) => m.name === this.selectedMarkup);
+  }
+
+  /**
+   * The markup under a page point. A cloud is picked on its outline, so what's inside it can still be
+   * clicked; a callout on its text box; a note on its icon. The smallest wins.
+   * @param {number} x @param {number} y
+   */
+  markupAt(x, y) {
+    const near = 6 / this.view.s;
+    const arc = Math.min(48, Math.max(10, Math.min(this.size.w, this.size.h) / 45));
+    let best;
+    let bestArea = Infinity;
+    for (const m of this.markups) {
+      if (m.pageIndex !== this.pageIndex || !m.bbox) continue;
+      const [x0, y0, x1, y1] = m.bbox;
+      if (x < x0 - near || x > x1 + near || y < y0 - near || y > y1 + near) continue;
+      if (m.kind === "cloud" && Math.min(x - x0, x1 - x, y - y0, y1 - y) > arc * 0.8 + near) continue;
+      const area = (x1 - x0) * (y1 - y0);
+      if (area < bestArea) {
+        best = m;
+        bestArea = area;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Opens a text box over a markup to change its text. Enter (or clicking away) calls `done` with the
+   * text, Esc with undefined; Shift+Enter starts a new line.
+   * @param {PdfMarkup} m
+   * @param {(text: string | undefined) => void} done
+   */
+  editMarkup(m, done) {
+    this.closeEditor();
+    if (!m.bbox) return;
+    const el = /** @type {HTMLTextAreaElement} */ (document.createElement("textarea"));
+    el.className = "markup-editor";
+    el.value = m.text;
+    el.rows = Math.min(6, Math.max(2, m.text.split("\n").length + 1));
+    el.setAttribute("aria-label", "Markup text");
+    let finished = false;
+    const finish = (/** @type {string | undefined} */ text) => {
+      if (finished) return;
+      finished = true;
+      this.closeEditor();
+      done(text);
+    };
+    el.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        finish(el.value);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        finish(undefined);
+      }
+    });
+    el.addEventListener("blur", () => finish(el.value));
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    el.addEventListener("wheel", (e) => e.stopPropagation());
+    this.editor = { el, bbox: m.bbox, pageIndex: m.pageIndex };
+    this.stage.append(el);
+    this.placeEditor();
+    el.focus();
+    el.select();
+  }
+
+  get editing() {
+    return !!this.editor;
+  }
+
+  closeEditor() {
+    const ed = this.editor;
+    this.editor = undefined;
+    ed?.el.remove();
+  }
+
+  /** Keeps the text box just under its markup as the page pans and zooms. */
+  placeEditor() {
+    const ed = this.editor;
+    if (!ed) return;
+    const { s, tx, ty } = this.view;
+    const { w, h } = this.stageSize;
+    const width = Math.min(w - 16, Math.max(240, (ed.bbox[2] - ed.bbox[0]) * s));
+    const left = Math.min(Math.max(8, ed.bbox[0] * s + tx), w - width - 8);
+    const below = ed.bbox[3] * s + ty + 6;
+    const height = ed.el.offsetHeight || 60;
+    const top = below + height > h - 8 ? Math.max(8, ed.bbox[1] * s + ty - height - 6) : below;
+    Object.assign(ed.el.style, { left: `${left}px`, top: `${top}px`, width: `${width}px` });
+    ed.el.hidden = ed.pageIndex !== this.pageIndex;
   }
 
   /** Briefly pulses the red box, e.g. when the assistant points at something. */
@@ -542,6 +672,9 @@ export class PdfView {
       }
       if (d.moved) return;
       const p = this.toPage(e.clientX - r.left, e.clientY - r.top);
+      const m = this.markupAt(p.x, p.y);
+      if (m || this.selectedMarkup) this.hooks.onMarkupClick?.(m);
+      if (m) return;
       const hit = this.boxAt(p.x, p.y);
       if (hit) this.hooks.onBoxClick?.(hit);
     };
@@ -552,6 +685,8 @@ export class PdfView {
     });
     stage.addEventListener("dblclick", (e) => {
       const r = stage.getBoundingClientRect();
+      const p = this.toPage(e.clientX - r.left, e.clientY - r.top);
+      if (this.markupAt(p.x, p.y)) return;
       this.zoomBy(e.shiftKey ? 0.5 : 2, e.clientX - r.left, e.clientY - r.top);
     });
   }

@@ -131,6 +131,22 @@ test("markups: added from the selection go straight into a copy the pane shows",
   assert.equal((await s.markupsInfo()).markups.length, 1);
   await assert.rejects(s.markupsAction("explode"), /Unknown markups action/);
 
+  // Picked on the PDF by its name: edit its text, then delete it.
+  const [picked] = (await s.markupsInfo()).markups;
+  assert.equal(picked.kind, "cloud");
+  assert.equal(picked.text, "Check egress window");
+  assert.equal(picked.pageIndex, 1);
+  assert.equal(picked.bbox?.length, 4, "where it is, for picking it with the mouse");
+  const reloads = events.filter((e) => e.type === "pdf").length;
+  assert.match(await s.markupsAction("edit", { markup: picked.name, text: "Check egress window size" }), /^Edited cloud 2: Check egress window size/);
+  assert.ok(events.filter((e) => e.type === "pdf").length > reloads, "the pane reloads");
+  assert.equal((await s.markupsInfo()).markups[0].text, "Check egress window size");
+  await assert.rejects(s.markupsAction("edit", { text: "x" }), /Which markup/);
+  assert.match(await s.markupsAction("delete", { markup: picked.name }), /^Deleted cloud 2/);
+  assert.equal(await s.markupsAction("undo"), "Undone.");
+  assert.equal(await s.markupsAction("undo"), "Undone.");
+  assert.equal((await s.markupsInfo()).markups[0].text, "Check egress window");
+
   const copy = s.pdfFile();
   assert.equal(await s.markupsAction("original"), "Showing the original PDF");
   assert.equal(s.pdfFile(), join(dir, "sample-drawing-package-1and2family.pdf"));

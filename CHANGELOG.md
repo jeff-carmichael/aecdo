@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### CLI
+- The app's markups can be changed with the mouse and keyboard: click a markup on the PDF to select it, then press <kbd>Delete</kbd> or <kbd>Backspace</kbd> to remove it, or click it again (or press <kbd>Enter</kbd>) to change its text in a box over the PDF. A cloud is picked by its outline, so what's inside it can still be clicked. Each change saves right away to the set's copy and shows in its history, so undo and "Go back to here" work on it. An edited callout's text box is redrawn around the new text, its corner and arrow where they were. The AI can reword markups too, with a new `edit_markup` tool.
+
 ## [0.7.0] - 2026-11-19
 
 One additive schema change (an optional property), so it stays in `ontology/v0.3.0` and existing files remain valid.
