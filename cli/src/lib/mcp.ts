@@ -4,7 +4,6 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { TSchema } from "@earendil-works/pi-ai";
 import type { Client, OAuthClientProvider, OAuthDiscoveryState, Tool } from "@modelcontextprotocol/client";
 import { getConfigDir, readJsonFile, writePrivateJson } from "./config.js";
 import { setDirName } from "../gui/chat-history.js";
@@ -518,7 +517,7 @@ export function toolName(server: string, tool: string, used: Set<string>): strin
 }
 
 /** The server's input schema without the keys some model APIs reject. */
-export function cleanSchema(schema: Tool["inputSchema"]): TSchema {
+export function cleanSchema(schema: Tool["inputSchema"]): Record<string, unknown> {
   const rest: Record<string, unknown> = { ...schema };
   delete rest.$schema;
   return { type: "object", properties: {}, ...rest };

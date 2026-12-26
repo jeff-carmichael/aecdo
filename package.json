@@ -1,6 +1,6 @@
 {
   "name": "aecdo",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "CLI and schema for processing AEC drawing data (JSON-LD) conforming to the AEC Drawing Ontology.",
   "license": "Apache-2.0",
   "type": "module",
@@ -43,9 +43,10 @@
     "aecdo": "node dist/bin/aecdo.js"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "^1.4.0",
-    "@earendil-works/pi-ai": "^1.4.0",
-    "@modelcontextprotocol/client": "^2.4.0",
+    "@earendil-works/pi-agent-core": "^1.12.0",
+    "@earendil-works/pi-ai": "^1.12.0",
+    "@earendil-works/pi-schema": "^1.12.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "pdf-lib": "^1.17.1",
@@ -55,7 +56,7 @@
     "@types/node": "^22.0.0",
     "eslint": "^9.0.0",
     "typescript": "^5.7.0",
-    "typescript-eslint": "^8.72.0",
+    "typescript-eslint": "^8.77.0",
     "webview-bun": "^2.4.0"
   },
   "engines": {

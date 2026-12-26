@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createModels, getCurrentTools, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, Type } from "@earendil-works/pi-ai";
+import { createModels, getCurrentTools, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText } from "@earendil-works/pi-ai";
+import * as schemas from "@earendil-works/pi-schema";
 import { Explorer } from "../commands/explore.js";
 import { McpConfig, McpHub } from "./mcp.js";
 import { buildSystemPrompt, buildTools, cleanTitle, createAssistantSession, loadFolderInstructions, suggestTitle, resolveInCwd, withFolderInstructions, wrapPrompt, type AssistantHost } from "./assistant.js";
@@ -156,7 +157,7 @@ test("the assistant can show the page with the item outlined", async () => {
 
 test("show_page is only offered when the host supports it", () => {
   const { host } = setup();
-  const names = (h: AssistantHost) => buildTools(h, Type).map((t) => t.name);
+  const names = (h: AssistantHost) => buildTools(h, schemas).map((t) => t.name);
   assert.ok(!names(host).includes("show_page"));
   assert.ok(names({ ...host, showPage: () => Promise.resolve("") }).includes("show_page"));
 });
@@ -246,7 +247,7 @@ test("the assistant's markups are saved at once and it can list, edit, and remov
   assert.match(results[3], /^Deleted cloud A101: Wall type W3 missing/);
   assert.equal(saved.length, 0);
   assert.match(out.join(""), /✎ Added cloud A101/);
-  assert.ok(!buildTools({ ...host, markups: undefined }, Type).some((t) => t.name === "add_markup"));
+  assert.ok(!buildTools({ ...host, markups: undefined }, schemas).some((t) => t.name === "add_markup"));
 });
 
 test("list_sheets pages and filters a large set instead of cutting it off", async () => {
@@ -259,7 +260,7 @@ test("list_sheets pages and filters a large set instead of cutting it off", asyn
     title: i === 777 ? "Door Schedule" : `Sheet ${i}`,
     pageIndex: i,
   }));
-  const tool = buildTools({ ...host, data: { ...data, sheets } }, Type).find((t) => t.name === "list_sheets")!;
+  const tool = buildTools({ ...host, data: { ...data, sheets } }, schemas).find((t) => t.name === "list_sheets")!;
   const run = async (params: Record<string, unknown>) => {
     const result = await tool.execute("id", params, undefined, undefined);
     const json = (result.content[0] as { text: string }).text;
@@ -281,10 +282,10 @@ test("every tool schema is valid JSON Schema draft 2020-12", () => {
   const { host } = setup();
   const ajv = new Ajv2020({ strict: false });
   const full: AssistantHost = { ...host, showPage: () => Promise.resolve(""), markups: {} as AssistantHost["markups"] };
-  for (const tool of buildTools(full, Type)) {
+  for (const tool of buildTools(full, schemas)) {
     assert.ok(ajv.validateSchema(JSON.parse(JSON.stringify(tool.parameters)) as object), `${tool.name}: ${ajv.errorsText()}`);
   }
-  assert.ok(buildTools(full, Type).some((t) => t.name === "add_markup"));
+  assert.ok(buildTools(full, schemas).some((t) => t.name === "add_markup"));
 });
 
 test("the model names a chat in a few words, and a failed request gives no title", async () => {

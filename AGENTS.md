@@ -112,7 +112,7 @@ API credentials are stored at `~/.aecdo/config.json` (0o600 permissions). Tokens
 - TypeScript with strict mode, compiled via `tsc`
 - ES modules (`import`/`export`), no CommonJS
 - No comments unless explaining a non-obvious "why"
-- Minimal dependencies (ajv for validation, native fetch for API calls, pi-ai/pi-agent-core for the AI assistant, pdf-lib for markups, pdfjs-dist for the app, @modelcontextprotocol/client for MCP connectors; webview-bun is a devDependency, bundled only into the standalone binary)
+- Minimal dependencies (ajv for validation, native fetch for API calls, pi-ai/pi-agent-core/pi-schema for the AI assistant, pdf-lib for markups, pdfjs-dist for the app, @modelcontextprotocol/client for MCP connectors; webview-bun is a devDependency, bundled only into the standalone binary)
 - Lint with `npm run lint` (ESLint flat config in `eslint.config.js`, `typescript-eslint` type-checked rules, plus a type check of `cli/gui/`); CI enforces it
 - Install with `npm ci --ignore-scripts`; workflows pin actions to full commit SHAs with a `# vX.Y.Z` comment, use `permissions: contents: read` unless a job needs more, and check out with `persist-credentials: false` (see Dependencies in CONTRIBUTING.md)
 - Use Node.js built-in test runner (`node --test`); tests live next to source as `cli/src/**/*.test.ts` and run via `npm test`

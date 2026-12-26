@@ -2,7 +2,10 @@ import { appendFile, access, readdir, readFile } from "node:fs/promises";
 import { resolve, relative, isAbsolute, extname, basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentTool, AgentToolResult, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
-import type { MutableModels, Model, Api, TSchema } from "@earendil-works/pi-ai";
+import type { MutableModels, Model, Api } from "@earendil-works/pi-ai";
+
+/** pi-schema's builders, passed in because pi is imported lazily. */
+type Schemas = typeof import("@earendil-works/pi-schema");
 import type { DrawingSet } from "../types.js";
 import {
   isSpreadsheet,
@@ -185,8 +188,8 @@ export async function wrapPrompt(view: AssistantView, text: string): Promise<str
   return `<current_view>\n${truncateJson(await view.context())}\n</current_view>\n\n${text}`;
 }
 
-const cellValueSchema = (T: typeof import("@earendil-works/pi-ai").Type): TSchema =>
-  T.Union([T.String(), T.Number(), T.Boolean(), T.Null()]);
+const cellValueSchema = (S: Schemas) =>
+  S.union([S.str(), S.num(), S.bool(), S.nul()]);
 
 function defineTool<P>(
   tool: Omit<AgentTool, "execute"> & {
@@ -201,7 +204,7 @@ function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: {} };
 }
 
-export function buildTools(host: AssistantHost, T: typeof import("@earendil-works/pi-ai").Type): AgentTool[] {
+export function buildTools(host: AssistantHost, S: Schemas): AgentTool[] {
   const approved = new Set<string>();
 
   async function approveEdit(path: string, label: string): Promise<void> {
@@ -218,8 +221,8 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
     host.print(`  ✎ ${shown} ${fileLink(path)}`);
     return text(`${result} ${name}. Link for the user: ${fileLink(path)}`);
   };
-  const value = cellValueSchema(T);
-  const comparedSet = T.Optional(T.Union([T.Literal("A"), T.Literal("B")], { description: "While comparing two sets: which one to read. Leave out for the open set" }));
+  const value = cellValueSchema(S);
+  const comparedSet = S.opt(S.union([S.lit("A"), S.lit("B")], { description: "While comparing two sets: which one to read. Leave out for the open set" }));
   const dataOf = (side?: "A" | "B"): DrawingSet => {
     if (!side) return host.data;
     const data = host.view.compared?.(side);
@@ -235,19 +238,19 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
             label: "Show page",
             description:
               "Zoom the PDF pane to the current selection, outlined in red (the drawing, layer, or the last item, table, note, or image opened). Navigate to the target first. Returns what is shown, or why it couldn't be.",
-            parameters: T.Object({}),
+            parameters: S.obj({}),
             executionMode: "sequential",
             execute: async () => text(await host.showPage!()),
           }),
         ]
       : []),
-    ...(host.markups ? markupTools(host, host.markups, T) : []),
+    ...(host.markups ? markupTools(host, host.markups, S) : []),
     defineTool({
       name: "navigate",
       label: "Navigate",
       description:
         'Move the view the user sees: a sheet number or its number (1, 2, …) in the sheet list shown, a group number or prefix (when the sheet list shows groups), an entry number from the current list, "r1"/"r2"/… (follow a reference tagged "→ [r1]"), "up" (one level up the tree), "back" (to the previous place, e.g. before a jump), "top", or "all" (the whole sheet, returned as output). While two sets are compared: a change number or a sheet number. Returns the new current view, with output when the command said something else, such as an error.',
-      parameters: T.Object({ command: T.String({ description: 'e.g. "A101", "3", "r1", "back", "top"' }) }),
+      parameters: S.obj({ command: S.str({ description: 'e.g. "A101", "3", "r1", "back", "top"' }) }),
       executionMode: "sequential",
       execute: (_id, params: { command: string }) => text(truncateJson(host.view.navigate(params.command))),
     }),
@@ -255,10 +258,10 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "list_sheets",
       label: "List sheets",
       description: `List the sheets in the drawing set with number, title, page index and content counts, ${LIST_SHEETS_PAGE} at a time. Narrow with filter, page with offset.`,
-      parameters: T.Object({
+      parameters: S.obj({
         set: comparedSet,
-        filter: T.Optional(T.String({ description: 'Only sheets whose number or title contains this text, e.g. "A2" or "door"' })),
-        offset: T.Optional(T.Number({ description: "Skip this many matching sheets, to see the next page" })),
+        filter: S.opt(S.str({ description: 'Only sheets whose number or title contains this text, e.g. "A2" or "door"' })),
+        offset: S.opt(S.num({ description: "Skip this many matching sheets, to see the next page" })),
       }),
       execute: (_id, params: { set?: "A" | "B"; filter?: string; offset?: number }) => {
         const f = params.filter?.trim().toLowerCase();
@@ -289,7 +292,7 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "read_sheet",
       label: "Read sheet",
       description: "Return the full data of one sheet (by sheet number or page index) without moving the user's view.",
-      parameters: T.Object({ sheet: T.String(), set: comparedSet }),
+      parameters: S.obj({ sheet: S.str(), set: comparedSet }),
       execute: (_id, params: { sheet: string; set?: "A" | "B" }) => {
         const sel = params.sheet.trim();
         const sheet = (dataOf(params.set).sheets ?? []).find(
@@ -303,9 +306,9 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "append_note",
       label: "Note",
       description: `Append Markdown to a notes file in the current folder (default ${DEFAULT_NOTES_FILE}). Creates the file if needed.`,
-      parameters: T.Object({
-        text: T.String({ description: "Markdown to append" }),
-        file: T.Optional(T.String({ description: `Defaults to ${DEFAULT_NOTES_FILE}` })),
+      parameters: S.obj({
+        text: S.str({ description: "Markdown to append" }),
+        file: S.opt(S.str({ description: `Defaults to ${DEFAULT_NOTES_FILE}` })),
       }),
       executionMode: "sequential",
       execute: async (_id, params: { text: string; file?: string }) => {
@@ -320,7 +323,7 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "list_spreadsheets",
       label: "List spreadsheets",
       description: `List spreadsheet files (${SPREADSHEET_EXTENSIONS.join(", ")}) in the current folder.`,
-      parameters: T.Object({}),
+      parameters: S.obj({}),
       execute: async () => {
         const files = await listSpreadsheets(host.cwd);
         return text(files.length ? files.join("\n") : "No spreadsheets in the current folder.");
@@ -330,9 +333,9 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "read_spreadsheet",
       label: "Read spreadsheet",
       description: "Read a spreadsheet's rows (first row is usually the header). Rows are 1-based in cell references, columns are letters. Excel dates appear as serial numbers.",
-      parameters: T.Object({
-        file: T.String(),
-        sheet: T.Optional(T.String({ description: "Tab name for .xlsx; defaults to the first tab" })),
+      parameters: S.obj({
+        file: S.str(),
+        sheet: S.opt(S.str({ description: "Tab name for .xlsx; defaults to the first tab" })),
       }),
       execute: async (_id, params: { file: string; sheet?: string }) => {
         const data = await readSpreadsheet(sheetPath(params.file), params.sheet);
@@ -345,10 +348,10 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "write_cells",
       label: "Write cells",
       description: "Set individual cells in an existing spreadsheet by reference (e.g. B3). Formatting is kept; cells holding formulas are not overwritten.",
-      parameters: T.Object({
-        file: T.String(),
-        sheet: T.Optional(T.String()),
-        cells: T.Array(T.Object({ ref: T.String(), value })),
+      parameters: S.obj({
+        file: S.str(),
+        sheet: S.opt(S.str()),
+        cells: S.arr(S.obj({ ref: S.str(), value })),
       }),
       executionMode: "sequential",
       execute: async (_id, params: { file: string; sheet?: string; cells: { ref: string; value: CellValue }[] }) => {
@@ -362,10 +365,10 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "append_rows",
       label: "Append rows",
       description: "Append rows after the last filled row of an existing spreadsheet. Match the existing columns.",
-      parameters: T.Object({
-        file: T.String(),
-        sheet: T.Optional(T.String()),
-        rows: T.Array(T.Array(value)),
+      parameters: S.obj({
+        file: S.str(),
+        sheet: S.opt(S.str()),
+        rows: S.arr(S.arr(value)),
       }),
       executionMode: "sequential",
       execute: async (_id, params: { file: string; sheet?: string; rows: CellValue[][] }) => {
@@ -379,7 +382,7 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "create_spreadsheet",
       label: "Create spreadsheet",
       description: "Create a new spreadsheet (.xlsx, .csv or .tsv) in the current folder with the given rows; the first row should be headers. Fails if the file exists.",
-      parameters: T.Object({ file: T.String(), rows: T.Array(T.Array(value)) }),
+      parameters: S.obj({ file: S.str(), rows: S.arr(S.arr(value)) }),
       executionMode: "sequential",
       execute: async (_id, params: { file: string; rows: CellValue[][] }) => {
         const path = sheetPath(params.file);
@@ -393,23 +396,23 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
   return tools;
 }
 
-function markupTools(host: AssistantHost, markups: AssistantMarkups, T: typeof import("@earendil-works/pi-ai").Type): AgentTool[] {
-  // Fixed-length arrays instead of T.Tuple: tuples come out as draft-07 `items: [...]`, which
-  // strict validators (e.g. Claude on Vertex AI behind a gateway) reject as invalid 2020-12 schema.
-  const numbers = (n: number, description?: string) => T.Array(T.Number(), { minItems: n, maxItems: n, description });
+function markupTools(host: AssistantHost, markups: AssistantMarkups, S: Schemas): AgentTool[] {
+  // Fixed-length arrays instead of tuples: tuple schemas were rejected by strict validators
+  // (e.g. Claude on Vertex AI behind a gateway), and plain arrays work everywhere.
+  const numbers = (n: number, description?: string) => S.arr(S.num(), { minItems: n, maxItems: n, description });
   return [
     defineTool({
       name: "add_markup",
       label: "Add markup",
       description:
         "Add a markup to the PDF: a cloud, a callout, or a sticky note. It's saved at once to a copy of the PDF and shows on the PDF pane. Marks the current selection unless bbox (and sheet) are given.",
-      parameters: T.Object({
-        kind: T.Union(MARKUP_KINDS.map((k) => T.Literal(k))),
-        text: T.String({ description: "The comment, as a reviewer would write it" }),
-        bbox: T.Optional(numbers(4, "[xmin, ymin, xmax, ymax] in PDF points from the page's top-left; defaults to the current selection")),
-        sheet: T.Optional(T.String({ description: "Sheet number or page index for bbox; defaults to the current sheet" })),
-        at: T.Optional(numbers(2)),
-        set: T.Optional(T.String({ description: "Markup set by name, e.g. \"QA\"; started if new, and shown from then on. Defaults to the set showing" })),
+      parameters: S.obj({
+        kind: S.union(MARKUP_KINDS.map((k) => S.lit(k))),
+        text: S.str({ description: "The comment, as a reviewer would write it" }),
+        bbox: S.opt(numbers(4, "[xmin, ymin, xmax, ymax] in PDF points from the page's top-left; defaults to the current selection")),
+        sheet: S.opt(S.str({ description: "Sheet number or page index for bbox; defaults to the current sheet" })),
+        at: S.opt(numbers(2)),
+        set: S.opt(S.str({ description: "Markup set by name, e.g. \"QA\"; started if new, and shown from then on. Defaults to the set showing" })),
       }),
       executionMode: "sequential",
       execute: async (_id, params: { kind: MarkupKind; text: string; bbox?: BBox; sheet?: string; at?: [number, number]; set?: string }) => {
@@ -422,7 +425,7 @@ function markupTools(host: AssistantHost, markups: AssistantMarkups, T: typeof i
       name: "use_markup_set",
       label: "Use markup set",
       description: "Show a markup set (one copy of the PDF per purpose, e.g. Code review, QA) by name, starting it if there isn't one. New markups go to it.",
-      parameters: T.Object({ name: T.String() }),
+      parameters: S.obj({ name: S.str() }),
       executionMode: "sequential",
       execute: (_id, params: { name: string }) => {
         const set = markups.useSet(params.name);
@@ -434,14 +437,14 @@ function markupTools(host: AssistantHost, markups: AssistantMarkups, T: typeof i
       name: "list_markups",
       label: "List markups",
       description: "List aecdo's markups in the markup set showing, numbered, and the other sets.",
-      parameters: T.Object({}),
+      parameters: S.obj({}),
       execute: async () => text((await markups.lines()).join("\n")),
     }),
     defineTool({
       name: "remove_markup",
       label: "Remove markup",
       description: "Delete a markup by its number from list_markups. Only remove markups the user asked to take back.",
-      parameters: T.Object({ number: T.Number() }),
+      parameters: S.obj({ number: S.num() }),
       executionMode: "sequential",
       execute: async (_id, params: { number: number }) => {
         const r = await markups.remove(params.number);
@@ -453,7 +456,7 @@ function markupTools(host: AssistantHost, markups: AssistantMarkups, T: typeof i
       name: "edit_markup",
       label: "Edit markup",
       description: "Change the text of a markup, by its number from list_markups. A callout's box is redrawn around the new text.",
-      parameters: T.Object({ number: T.Number(), text: T.String() }),
+      parameters: S.obj({ number: S.num(), text: S.str() }),
       executionMode: "sequential",
       execute: async (_id, params: { number: number; text: string }) => {
         const r = await markups.edit(params.number, params.text);
@@ -504,16 +507,16 @@ export async function createAssistantSession(
   models: MutableModels,
   model: Model<Api>
 ): Promise<AssistantSession> {
-  const [{ Agent }, pi, instructions] = await Promise.all([
+  const [{ Agent }, schemas, instructions] = await Promise.all([
     import("@earendil-works/pi-agent-core"),
-    import("@earendil-works/pi-ai"),
+    import("@earendil-works/pi-schema"),
     loadFolderInstructions(host.cwd),
   ]);
   if (instructions) {
     host.print(`  Using ${instructions.file} from this folder${instructions.truncated ? " (first 20,000 characters)" : ""}.`);
   }
 
-  const ownTools = buildTools(host, pi.Type);
+  const ownTools = buildTools(host, schemas);
   const agent = new Agent({
     initialState: {
       systemPrompt: withFolderInstructions(buildSystemPrompt(host, info), instructions),
