@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### CLI
+- `aecdo examples` and the installers also download `sample-drawing-package-1and2family-rev2`, a revision of the Vancouver house set with its PDF, to try comparing two sets: on sheet 1 a deck in the Building Analysis table, and on sheet 2 a changed window, a widened master bedroom, a moved attic access, a removed A/C, an added CO alarm, a longer note, and a revision row on both sheets.
+- Comparing items with the same name (two "Window 6040"s) pairs the closest ones across the whole group, so renaming one no longer pairs the other with it.
+
 ## [0.7.1] - 2026-12-26
 
 No schema changes; the CLI still validates against `ontology/v0.3.0`.

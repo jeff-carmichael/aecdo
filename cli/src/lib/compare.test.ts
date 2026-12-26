@@ -62,6 +62,18 @@ test("lists items changed, moved, added, and removed", () => {
   assert.equal(r.changes.length, 5);
 });
 
+test("a renamed item among repeats pairs by place, not with the other repeat", () => {
+  const ex = (name: string) => JSON.parse(readFileSync(new URL(`../../../examples/${name}.jsonld`, import.meta.url), "utf-8")) as DrawingSet;
+  const r = compareSets(ex("sample-drawing-package-1and2family"), ex("sample-drawing-package-1and2family-rev2"));
+  const floors = r.pairs.find((p) => p.a.sheetNumber === "2")!;
+  assert.deepEqual(
+    floors.changes.map((c) => `${c.kind} ${c.what}`),
+    ["changed Master bedroom", "moved Attic access", "removed A/C", "added CO alarm", "changed Window 5040", "added Revision Block: 1", `changed ${floors.changes.at(-1)!.what}`]
+  );
+  assert.deepEqual(floors.changes.find((c) => c.what === "Window 5040")?.fields?.[0], { name: "Name", before: "Window 6040", after: "Window 5040" });
+  assert.equal(r.pairs.filter((p) => p.changes.length).length, 2);
+});
+
 test("lists schedule rows by their first cell, and reworded notes", () => {
   const a = load();
   const b = load();

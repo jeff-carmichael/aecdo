@@ -26,7 +26,7 @@ macOS and Linux:
 curl -sSL https://raw.githubusercontent.com/jeff-carmichael/aecdo/main/install.sh | sh
 ```
 
-The installer adds **aecdo** to the Start menu, Applications, or your app menu, and offers to download the example drawing set. See [Install and update](https://jeff-carmichael.github.io/aecdo/install.html) for other options, the "Windows protected your PC" warning, and what Linux needs for the app window.
+The installer adds **aecdo** to the Start menu, Applications, or your app menu, and offers to download the example drawing sets. See [Install and update](https://jeff-carmichael.github.io/aecdo/install.html) for other options, the "Windows protected your PC" warning, and what Linux needs for the app window.
 
 ## Open the app
 

@@ -10,6 +10,8 @@ export const DEFAULT_EXAMPLES_DIR = "aecdo-examples";
 export const EXAMPLE_FILES = [
   "sample-drawing-package-1and2family.jsonld",
   "sample-drawing-package-1and2family.pdf",
+  "sample-drawing-package-1and2family-rev2.jsonld",
+  "sample-drawing-package-1and2family-rev2.pdf",
 ];
 
 export interface ExamplesOptions {
@@ -83,5 +85,6 @@ export async function examples(dirArg: string | undefined, opts: ExamplesOptions
   log("Try:");
   log(`  cd "${dir}"`);
   log("  aecdo gui sample-drawing-package-1and2family.jsonld");
+  log("  aecdo compare sample-drawing-package-1and2family.jsonld sample-drawing-package-1and2family-rev2.jsonld");
   return dir;
 }

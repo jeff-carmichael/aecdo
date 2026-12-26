@@ -28,6 +28,18 @@ compare the yards in the Building Analysis table with the site plan, and cloud a
 
 The clouds appear on the PDF right away. Press <kbd>m</kbd> to list or undo them.
 
+## Compare two revisions
+
+`sample-drawing-package-1and2family-rev2` is a made-up revision of the same house. Press <kbd>s</kbd> to show the drawing sets, tick the original first and then **rev2**, and press **Compare**. See [Compare two sets](app.md#compare-two-sets).
+
+What changed:
+
+- Sheet 1: the Building Analysis table gets a 48 sq ft rear deck.
+- Sheet 2: the west bedroom window is now a 5040, the master bedroom is 6" wider, the attic access moved into the master, the A/C is gone, a CO alarm is added, and a note about egress windows is added.
+- Both sheets get a revision row.
+
+Try **Overlay** (<kbd>o</kbd>) on sheet 2 to see the linework change, or ask the AI to cloud every change on B.
+
 ## Source
 
-The PDF is © City of Vancouver ([original](https://vancouver.ca/files/cov/sample-drawing-package-1and2family.pdf), 2019), included unchanged as sample input. It isn't covered by the aecdo license. The data was written by hand from the drawings, so boxes are close but not exact.
+The PDF is © City of Vancouver ([original](https://vancouver.ca/files/cov/sample-drawing-package-1and2family.pdf), 2019), included unchanged as sample input; the rev2 PDF is our edit of it, not a City drawing. It isn't covered by the aecdo license. The data was written by hand from the drawings, so boxes are close but not exact.

@@ -195,21 +195,18 @@ function pairItems(a: Item[], b: Item[]): { pairs: [Item, Item][]; onlyA: Item[]
   const onlyA: Item[] = [];
   const onlyB: Item[] = [];
   for (const g of groups.values()) {
-    const left = [...g.b];
-    for (const x of g.a) {
-      let best = -1;
-      let bestD = Infinity;
-      left.forEach((y, i) => {
-        const d = distance(x.bbox, y.bbox);
-        if (d < bestD) {
-          best = i;
-          bestD = d;
-        }
-      });
-      if (best >= 0) pairs.push([x, left.splice(best, 1)[0]]);
-      else onlyA.push(x);
+    // Closest pairs first across the whole group, so an earlier item can't take a later one's match.
+    const byDistance = g.a.flatMap((x) => g.b.map((y) => ({ x, y, d: distance(x.bbox, y.bbox) }))).sort((p, q) => p.d - q.d);
+    const takenA = new Set<Item>();
+    const takenB = new Set<Item>();
+    for (const { x, y } of byDistance) {
+      if (takenA.has(x) || takenB.has(y)) continue;
+      pairs.push([x, y]);
+      takenA.add(x);
+      takenB.add(y);
     }
-    onlyB.push(...left);
+    onlyA.push(...g.a.filter((x) => !takenA.has(x)));
+    onlyB.push(...g.b.filter((y) => !takenB.has(y)));
   }
   for (const x of [...onlyA]) {
     const box = x.bbox;

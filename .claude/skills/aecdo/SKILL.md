@@ -91,7 +91,7 @@ Replaces the standalone binary with the latest GitHub release after verifying it
 aecdo examples [folder]   # default ./aecdo-examples; --force replaces existing files
 ```
 
-Downloads `sample-drawing-package-1and2family.{jsonld,pdf}` (a real 7-page permit set with its PDF) from the GitHub tag matching the CLI version (falls back to `main`). Existing files are skipped unless `--force`. The install scripts offer this at the end in a terminal; `AECDO_EXAMPLES=1|0` and `AECDO_EXAMPLES_DIR` answer it ahead of time.
+Downloads `sample-drawing-package-1and2family.{jsonld,pdf}` (a real 7-page permit set with its PDF) and `sample-drawing-package-1and2family-rev2.{jsonld,pdf}` (a made-up revision of it, for `aecdo compare`) from the GitHub tag matching the CLI version (falls back to `main`). Existing files are skipped unless `--force`. The install scripts offer this at the end in a terminal; `AECDO_EXAMPLES=1|0` and `AECDO_EXAMPLES_DIR` answer it ahead of time.
 
 ### Add the app to the desktop
 
