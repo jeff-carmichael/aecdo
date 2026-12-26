@@ -33,6 +33,11 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 /** @type {any} */ let state = null;
 /** @type {any} */ let shown = null;
 /** @type {"sheets" | "main" | "pdf" | "chat" | "compare"} */ let focus = "sheets";
+// In the app's own window on Windows the title bar already shows the icon beside the set's name.
+if (typeof (/** @type {any} */ (window).aecdoSetTitle) === "function" && /Windows/.test(navigator.userAgent)) {
+  document.documentElement.classList.add("windows-window");
+}
+
 let quitting = false;
 /** @type {any} */ let pdfInfo = null;
 /** Selected row for each place, so "back" lands where you were. */

@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### CLI
 - `aecdo examples` and the installers also download `sample-drawing-package-1and2family-rev2`, a revision of the Vancouver house set with its PDF, to try comparing two sets: on sheet 1 a deck in the Building Analysis table, and on sheet 2 a changed window, a widened master bedroom, a moved attic access, a removed A/C, an added CO alarm, a longer note, and a revision row on both sheets.
 - Comparing items with the same name (two "Window 6040"s) pairs the closest ones across the whole group, so renaming one no longer pairs the other with it.
+- On Windows the app opens from its Start menu icon without a second, empty console window (Windows Terminal kept it open). The shortcut now starts aecdo through `aecdo-launcher.exe`, a 2 KB program in `~/.aecdo` that runs it with no console window; an older shortcut is brought up to date the first time the app opens from it.
+- On Windows the app's window shows the aecdo icon in its title bar instead of Windows' generic one, and the icon beside the set's name is left out there so it isn't shown twice.
 
 ## [0.7.1] - 2026-12-26
 

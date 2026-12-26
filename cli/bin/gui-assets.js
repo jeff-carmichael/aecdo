@@ -15,6 +15,7 @@ import app_compare_js from "../gui/compare.js" with { type: "file" };
 import app_icon_svg from "../gui/icon.svg" with { type: "file" };
 import app_icon_ico from "../gui/icon.ico" with { type: "file" };
 import app_icon_icns from "../gui/icon.icns" with { type: "file" };
+import app_launcher_exe from "../gui/launcher.exe" with { type: "file" };
 import pdfjs_pdf_min_mjs from "pdfjs-dist/legacy/build/pdf.min.mjs" with { type: "file" };
 import pdfjs_pdf_worker_min_mjs from "pdfjs-dist/legacy/build/pdf.worker.min.mjs" with { type: "file" };
 import font_FoxitDingbats_pfb from "pdfjs-dist/standard_fonts/FoxitDingbats.pfb" with { type: "file" };
@@ -50,6 +51,7 @@ export const guiAssets = {
   "app/icon.svg": app_icon_svg,
   "app/icon.ico": app_icon_ico,
   "app/icon.icns": app_icon_icns,
+  "app/launcher.exe": app_launcher_exe,
   "pdfjs/pdf.min.mjs": pdfjs_pdf_min_mjs,
   "pdfjs/pdf.worker.min.mjs": pdfjs_pdf_worker_min_mjs,
   "pdfjs/standard_fonts/FoxitDingbats.pfb": font_FoxitDingbats_pfb,
