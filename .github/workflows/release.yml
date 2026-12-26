@@ -15,7 +15,7 @@ env:
 
 jobs:
   build:
-    name: Build ${{ matrix.target }}
+    name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -24,13 +24,14 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { target: linux-x64,    runner: ubuntu-latest, smoke: true }
-          - { target: linux-arm64,  runner: ubuntu-latest, smoke: false }
+          # `targets` are built in one job; `smoke` is the one that can run on the runner.
+          - { name: linux,   targets: linux-x64 linux-arm64, runner: ubuntu-latest, smoke: linux-x64 }
           # Built on Windows: Bun can only give the exe its icon and details there.
-          - { target: windows-x64,  runner: windows-latest, smoke: true, exe: aecdo.exe }
+          - { name: windows, targets: windows-x64, runner: windows-latest, smoke: windows-x64, exe: aecdo.exe }
           # macOS binaries are built on macOS so they can be codesigned (required on Apple Silicon).
-          - { target: darwin-arm64, runner: macos-latest,  smoke: true }
-          - { target: darwin-x64,   runner: macos-latest,  smoke: false }
+          # Both share one job: hosted macOS runners are the scarce ones, and a job that never gets
+          # one fails the whole release.
+          - { name: macos,   targets: darwin-arm64 darwin-x64, runner: macos-latest, smoke: darwin-arm64 }
     steps:
       - uses: actions/checkout@v7
 
@@ -50,15 +51,15 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Compile binary
-        if: "!startsWith(matrix.target, 'windows-')"
-        run: bun run build:bin:${{ matrix.target }}
+      - name: Compile binaries
+        if: matrix.name != 'windows'
+        run: for t in ${{ matrix.targets }}; do bun run build:bin:$t; done
 
       - name: Compile binary (Windows, with icon and file details)
-        if: startsWith(matrix.target, 'windows-')
+        if: matrix.name == 'windows'
         run: |
           VERSION=$(node -p "require('./package.json').version.split('-')[0]")
-          bun run build:bin:${{ matrix.target }} \
+          bun run build:bin:${{ matrix.targets }} \
             --windows-icon=cli/gui/icon.ico \
             --windows-title=aecdo \
             --windows-publisher=AECDO \
@@ -66,33 +67,34 @@ jobs:
             --windows-version="$VERSION.0"
 
       - name: Codesign (macOS)
-        if: startsWith(matrix.target, 'darwin-')
-        run: codesign --force --sign - dist-bin/${{ matrix.target }}/aecdo
+        if: matrix.name == 'macos'
+        run: for t in ${{ matrix.targets }}; do codesign --force --sign - dist-bin/$t/aecdo; done
 
       - name: Smoke test
-        if: matrix.smoke
         run: |
-          BIN=dist-bin/${{ matrix.target }}/${{ matrix.exe || 'aecdo' }}
+          BIN=dist-bin/${{ matrix.smoke }}/${{ matrix.exe || 'aecdo' }}
           "$BIN" --version
           cd "$RUNNER_TEMP"
           "$GITHUB_WORKSPACE/$BIN" validate "$GITHUB_WORKSPACE/examples/sample-drawing-package-1and2family.jsonld"
 
       - name: Package
         run: |
-          TARGET=${{ matrix.target }}
-          STAGE="$RUNNER_TEMP/aecdo-$TARGET"
-          mkdir -p "$STAGE" out
-          cp dist-bin/$TARGET/* LICENSE README.md "$STAGE/"
-          if [ "${TARGET#windows-}" != "$TARGET" ]; then
-            pwsh -NoProfile -Command "Compress-Archive -Path '$STAGE/*' -DestinationPath 'out/aecdo-$TARGET.zip' -CompressionLevel Optimal"
-          else
-            tar -C "$STAGE" -czf "out/aecdo-$TARGET.tar.gz" .
-          fi
+          mkdir -p out
+          for TARGET in ${{ matrix.targets }}; do
+            STAGE="$RUNNER_TEMP/aecdo-$TARGET"
+            mkdir -p "$STAGE"
+            cp dist-bin/$TARGET/* LICENSE README.md "$STAGE/"
+            if [ "${TARGET#windows-}" != "$TARGET" ]; then
+              pwsh -NoProfile -Command "Compress-Archive -Path '$STAGE/*' -DestinationPath 'out/aecdo-$TARGET.zip' -CompressionLevel Optimal"
+            else
+              tar -C "$STAGE" -czf "out/aecdo-$TARGET.tar.gz" .
+            fi
+          done
           ls -la out
 
       - uses: actions/upload-artifact@v7
         with:
-          name: aecdo-${{ matrix.target }}
+          name: aecdo-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
 
