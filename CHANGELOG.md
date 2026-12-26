@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-26
+
+No schema changes; the CLI still validates against `ontology/v0.3.0`.
+
 ### CLI
+- Updated the AI assistant's libraries (pi-ai and pi-agent-core 1.4.0 → 1.12.0) and the MCP client (2.4.0 → 2.6.0), which clears known vulnerabilities in their dependencies: `ws` (GHSA-37g9-w4hg-h9qr, a memory exhaustion denial of service) and `cross-spawn` (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f, command and argument injection on Windows, which the MCP client uses to start connectors). The dev-only `typescript-eslint`, `minimatch` and `semver` advisories are cleared too. The AI's tool schemas are now built with `@earendil-works/pi-schema`, since pi-ai no longer ships TypeBox.
 - `aecdo examples` and the installers also download `sample-drawing-package-1and2family-rev2`, a revision of the Vancouver house set with its PDF, to try comparing two sets: on sheet 1 a deck in the Building Analysis table, and on sheet 2 a changed window, a widened master bedroom, a moved attic access, a removed A/C, an added CO alarm, a longer note, and a revision row on both sheets.
 - Comparing items with the same name (two "Window 6040"s) pairs the closest ones across the whole group, so renaming one no longer pairs the other with it.
 - On Windows the app opens from its Start menu icon without a second, empty console window (Windows Terminal kept it open). The shortcut now starts aecdo through `aecdo-launcher.exe`, a 2 KB program in `~/.aecdo` that runs it with no console window; an older shortcut is brought up to date the first time the app opens from it.
