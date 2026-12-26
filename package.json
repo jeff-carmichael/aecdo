@@ -53,8 +53,9 @@
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
-    "eslint": "^9.0.0",
+    "eslint": "^10.17.0",
     "typescript": "^5.7.0",
     "typescript-eslint": "^8.77.0",
     "webview-bun": "^2.4.0"

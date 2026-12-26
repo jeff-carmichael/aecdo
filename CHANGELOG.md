@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+
+- Dev tooling: ESLint 10 (with `@eslint/js` now a direct dev dependency). Errors that wrap another error now keep it as `cause`.
+
 ## [0.7.2] - 2026-12-26
 
 No schema changes; the CLI still validates against `ontology/v0.3.0`.
