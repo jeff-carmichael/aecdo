@@ -11,6 +11,11 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    ignore:
+      # typescript-eslint only supports typescript <6.1 (its peer range), so lint can't run on 7.
+      # Drop this once typescript-eslint supports 7.
+      - dependency-name: typescript
+        versions: [">=7"]
     groups:
       runtime:
         dependency-type: production
