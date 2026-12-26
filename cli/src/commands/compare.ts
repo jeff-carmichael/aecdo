@@ -5,14 +5,18 @@ import type { CommandOptions, DrawingSet } from "../types.js";
 
 const MARK: Record<Change["kind"], string> = { added: "+", removed: "-", changed: "~", moved: ">" };
 
-/** One line per change: `~ Kitchen (Main Floor Plan · Rooms): Dimensions 10'-0" x 11'-0" → 11'-6" x 11'-0"`. */
-export function changeLine(c: Change): string {
-  const how = [
+/** How a thing changed: `Dimensions 10'-0" x 11'-0" → 11'-6" x 11'-0"`, `moved 3'-0" right`, or `added`. */
+export function changeHow(c: Change): string {
+  return [
     ...(c.fields ?? []).map((f) => `${f.name} ${f.before ?? "(none)"} → ${f.after ?? "(none)"}`),
     ...(c.moved ? [`moved ${c.moved}`] : []),
     ...(c.kind === "added" || c.kind === "removed" ? [c.kind + (c.note ? ` (${c.note})` : "")] : []),
   ].join("; ");
-  return `${MARK[c.kind]} ${c.what}${c.where ? ` (${c.where})` : ""}: ${how}`;
+}
+
+/** One line per change: `~ Kitchen (Main Floor Plan · Rooms): Dimensions 10'-0" x 11'-0" → 11'-6" x 11'-0"`. */
+export function changeLine(c: Change): string {
+  return `${MARK[c.kind]} ${c.what}${c.where ? ` (${c.where})` : ""}: ${changeHow(c)}`;
 }
 
 const sheetName = (s: SheetRef) => `${s.sheetNumber} ${s.title}`;

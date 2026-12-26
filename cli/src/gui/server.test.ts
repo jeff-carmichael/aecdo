@@ -410,6 +410,13 @@ test("compares two sets, serves both PDFs, and pairs sheets by hand", async () =
     assert.equal((await json(`${url}api/compare/pair`, { a: "FSR", b: "nope" })).status, 400);
     assert.equal((await json(`${url}api/compare`, { a: "rev2.jsonld", b: "rev2.jsonld" })).status, 400);
 
+    const clouded = await json<{ message: string }>(`${url}api/compare/cloud`, { change: 1 });
+    assert.equal(clouded.status, 400, "a sheet's title has no place on the page");
+    assert.match((clouded.data as unknown as { error: string }).error, /no place on the page/);
+    assert.equal((await json(`${url}api/compare/cloud`, { change: 99 })).status, 400);
+    assert.deepEqual((await json(`${url}api/compare/clouds`)).data, {});
+    assert.equal((await json(`${url}api/compare/find`, { id: "urn:uuid:nope" })).data, null);
+
     await json(`${url}api/compare/close`, {});
     assert.equal((await fetch(`${url}compare/a.pdf`)).status, 404);
   } finally {

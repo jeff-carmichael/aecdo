@@ -18,6 +18,7 @@ test("a Markdown link to an @id becomes a source link, keeping sheet links and c
 
 test("only urn ids become source links; other links and half-written ones stay text", () => {
   const sheets = new Set<string>();
+  assert.equal(renderMarkdown("3'-0\" wide on 3", new Set(["3"])).match(/sheet-link/g)?.length, 1, "a length isn't a sheet number");
   assert.ok(renderMarkdown(`[a](#${id})`, sheets).includes(`data-id="${id}"`), "a leading # is tolerated");
   assert.ok(!renderMarkdown("[a](https://example.com)", sheets).includes("source-link"));
   assert.ok(!renderMarkdown("[a](urn:uuid:3f2b", sheets).includes("source-link"), "a link still streaming in isn't linked yet");

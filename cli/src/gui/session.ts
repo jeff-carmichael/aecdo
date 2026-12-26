@@ -12,7 +12,9 @@ import { findSourcePdf, sourcePdfCandidates, unionBBox, type BBox } from "../lib
 import { listPdfs } from "../lib/files.js";
 import { ASSISTANTS, type AssistantName } from "../lib/llm.js";
 import { MARKUP_KINDS, type Markup, type MarkupKind } from "../lib/markup.js";
+import type { AssistantMarkups, AssistantView } from "../lib/assistant.js";
 import type { DrawingSet, Sheet } from "../types.js";
+import type { CompareScreen, CompareSpot, GuiCompare } from "./compare.js";
 import type { UpdateState } from "./updates.js";
 import { ChatStore, type ChatEntry, type ChatRecord, type SavedChat, type SavedChatSummary } from "./chat-history.js";
 import type { ConversationLog } from "../commands/explore.js";
@@ -129,6 +131,7 @@ export type GuiEvent =
   | { type: "focus" }
   | { type: "markups" }
   | { type: "pdf" }
+  | { type: "compare"; show?: CompareSpot }
   | { type: "toast"; text: string; level?: "info" | "warn" }
   | { type: "chat"; thread: string; op: "entry"; entry: ChatEntry }
   | { type: "chat"; thread: string; op: "delta"; text: string }
@@ -141,6 +144,18 @@ export type GuiEvent =
   | { type: "update"; update: UpdateState }
   | { type: "process"; file: string; status?: string; done?: string; error?: string };
 
+/** What the app shows when a question is sent, beyond the open place that the session knows. */
+export interface Screen {
+  /** The PDF page showing, which can be a sheet that's only previewed from the sheet list. */
+  page?: number;
+  /** The part of it in view, in PDF points; left out when it's the whole page. */
+  visible?: BBox;
+  /** The row picked in the contents list. */
+  row?: { label: string; id?: string };
+  /** Set while two sets are compared, instead of the rest. */
+  compare?: CompareScreen;
+}
+
 export interface GuiSessionOptions {
   pdf?: string;
   emit: (event: GuiEvent) => void;
@@ -151,6 +166,8 @@ export interface GuiSessionOptions {
   chatsDir?: string;
   /** Tools from the connectors on in the folder, checked before each question. */
   serverTools?: () => Promise<{ tools: AgentTool[]; problems: string[] }>;
+  /** The comparison shown over this set, if there is one. */
+  comparing?: () => GuiCompare | undefined;
 }
 
 /** A saved chat as the app's list shows it. */
@@ -163,7 +180,9 @@ export interface PastChat extends SavedChatSummary {
 export type ChatBridge = Pick<AssistantBridge, "run" | "setUp" | "describe" | "active"> & Partial<Pick<AssistantBridge, "reload" | "title">>;
 
 export interface BridgeHooks {
-  onNavigate: () => void;
+  /** What's on screen with the question being answered, and how to move it. */
+  view: AssistantView;
+  markups: AssistantMarkups;
   onTool: (name: string, args: unknown) => void;
   showPage: () => Promise<string>;
   /** Each model's side of the chat, saved with it. */
@@ -176,6 +195,9 @@ class ChatThread {
   entries: ChatEntry[] = [];
   busy = false;
   title = "New chat";
+  /** What was on screen with the latest question, and the comparison it was about, kept until its answer is done. */
+  screen: Screen = {};
+  comparing?: GuiCompare;
 
   readonly bridge: ChatBridge;
   private saved = 0;
@@ -382,6 +404,11 @@ export class GuiSession {
       this.showOriginal = false;
       this.markupsChanged();
     };
+  }
+
+  /** The set's PDF as it came, without markups. */
+  get sourcePdf(): string | undefined {
+    return this.pdfPath;
   }
 
   get sheets(): Sheet[] {
@@ -725,16 +752,25 @@ export class GuiSession {
       confirm: (q) => this.opts.confirm(q.replace(/\s*\[y\/N\]\s*$/i, ""), thread().id),
     };
     const hooks: BridgeHooks = {
-      onNavigate: () => {
-        this.seq++;
-        this.opts.emit({ type: "state" });
+      view: {
+        context: () => thread().comparing?.context() ?? this.screenContext(thread().screen),
+        navigate: (command) => {
+          const { comparing } = thread();
+          if (comparing) return comparing.navigate(command);
+          const result = this.explorer.navigate(command);
+          this.seq++;
+          this.opts.emit({ type: "state" });
+          return result;
+        },
+        compared: (side) => thread().comparing?.data(side === "A" ? "a" : "b"),
       },
+      markups: this.assistantMarkups(() => thread().comparing?.markups ?? this.markups),
       onTool: (name, args) => {
         const entry: ChatEntry = { role: "tool", text: toolNote(name, args) };
         thread().add(entry);
         emitEntry(entry);
       },
-      showPage: () => Promise.resolve(this.showPage()),
+      showPage: () => Promise.resolve(thread().comparing?.showSelected() ?? this.showPage()),
     };
     // Bound lazily: the probes that only ask what's set up have no thread.
     const conversation: ConversationLog = {
@@ -745,13 +781,41 @@ export class GuiSession {
     return new AssistantBridge({
       data: this.data,
       filePath: this.filePath,
-      explorer: this.explorer,
       out,
-      markups: this.markups,
       ...hooks,
       conversation,
       serverTools: this.opts.serverTools,
     });
+  }
+
+  /** The markups of what's on screen: the open set's, or B's while comparing. */
+  private assistantMarkups(on: () => AssistantMarkups): AssistantMarkups {
+    return {
+      add: (req) => on().add(req),
+      useSet: (name) => on().useSet(name),
+      describe: (m) => on().describe(m),
+      lines: () => on().lines(),
+      remove: (n) => on().remove(n),
+      edit: (n, text) => on().edit(n, text),
+      outPath: () => on().outPath(),
+    };
+  }
+
+  /** The open place, plus what the PDF pane shows of it. */
+  private async screenContext(screen: Screen): Promise<Record<string, unknown>> {
+    const context = this.explorer.context();
+    const target = this.explorer.viewTarget();
+    const sheet = this.sheets.find((s) => s.pageIndex === screen.page);
+    const file = this.pdfFile();
+    const pageMarkups = sheet && file && file !== this.pdfPath ? (await this.markups.list()).filter((m) => m.pageIndex === sheet.pageIndex) : [];
+    const onScreen = {
+      ...(sheet && file ? { pdf: basename(file), sheet: `${sheet.sheetNumber} ${sheet.title}` } : {}),
+      ...(screen.visible ? { zoomedInOn: screen.visible } : {}),
+      ...(screen.row ? { pickedRow: screen.row } : {}),
+      ...(pageMarkups.length ? { markups: pageMarkups.map((m) => ({ kind: m.kind, text: m.text, ...(m.bbox ? { bbox: m.bbox } : {}) })) } : {}),
+    };
+    const previewed = sheet && ("error" in target || target.sheet !== sheet) ? { previewedSheet: sheet } : {};
+    return { ...(Object.keys(onScreen).length ? { onScreen } : {}), ...context, ...previewed };
   }
 
   private showPage(): string {
@@ -830,8 +894,8 @@ export class GuiSession {
     this.threads.get(id)?.bridge.active?.abort();
   }
 
-  /** Sends a message in a thread; "@gemini" alone switches the thread's model. Resolves when the answer is done. */
-  async send(id: string, text: string): Promise<void> {
+  /** Sends a message in a thread, about what's on `screen`; "@gemini" alone switches the thread's model. Resolves when the answer is done. */
+  async send(id: string, text: string, screen: Screen = {}): Promise<void> {
     const t = this.threads.get(id);
     if (!t) throw new Error(`No chat ${id}`);
     if (t.busy) throw new Error("Still answering; press Esc to stop it first.");
@@ -853,6 +917,9 @@ export class GuiSession {
       return;
     }
 
+    t.screen = screen;
+    t.comparing = screen.compare ? this.opts.comparing?.() : undefined;
+    if (t.comparing && screen.compare) t.comparing.screen = screen.compare;
     t.start();
     say({ role: "user", text: trimmed });
     if (t.title === "New chat" && mention.text) this.nameThread(t, mention.text, emitThread);

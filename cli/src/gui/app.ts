@@ -310,6 +310,7 @@ export class GuiApp {
       bridge: this.opts.bridge,
       chatsDir: join(this.opts.configDir ?? getConfigDir(), "projects"),
       serverTools: () => this.tools.tools(this.cwd),
+      comparing: () => this.comparing,
     });
     await this.remember({ file: full, folder: this.cwd });
     void this.checkValid(data, full);
@@ -321,11 +322,15 @@ export class GuiApp {
     const [pa, pb] = [this.fullPath(a), this.fullPath(b)];
     if (pa === pb) throw new Error("Pick two different drawing sets to compare.");
     const load = async (path: string) => {
-      const data = this.session?.filePath === path ? this.session.data : await loadDrawingSet(path);
+      if (this.session?.filePath === path) return { data: this.session.data, path, pdf: this.session.sourcePdf, markups: this.session.markups };
+      const data = await loadDrawingSet(path);
       if (!Array.isArray(data.sheets)) throw new Error(`${basename(path)} has no sheets to compare.`);
       return { data, path };
     };
-    this.comparing = new GuiCompare(await load(pa), await load(pb));
+    this.comparing = new GuiCompare(await load(pa), await load(pb), {
+      onMarkups: () => this.emit({ type: "compare" }),
+      onShow: (show) => this.emit({ type: "compare", show }),
+    });
     return this.comparing.info();
   }
 

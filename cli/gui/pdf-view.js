@@ -140,6 +140,8 @@ export class PdfView {
     this.cache.clear();
     this.loading = task;
     this.doc = await doc;
+    // A sharp re-render still waiting to start would draw from the document let go here.
+    this.cancelDetail();
     if (old !== task) void old?.destroy();
     // Same page in the new file (e.g. after adding a markup): stay where the view was.
     const index = this.pageIndex;
@@ -312,6 +314,8 @@ export class PdfView {
    */
   applyView(v, animate) {
     cancelAnimationFrame(this.anim);
+    // The view was made for the pane as it is now, so a resize still to be reported mustn't shift it again.
+    if (this.stage.clientWidth) this.lastStage = this.stageSize;
     if (!animate) {
       this.view = v;
       this.paint();
@@ -393,7 +397,7 @@ export class PdfView {
   }
 
   resized() {
-    if (this.pageIndex < 0) return;
+    if (this.pageIndex < 0 || !this.stage.clientWidth) return;
     const prev = this.lastStage;
     const now = this.stageSize;
     this.lastStage = now;
@@ -694,6 +698,17 @@ export class PdfView {
   toPage(x, y) {
     const v = this.view;
     return { x: (x - v.tx) / v.s, y: (y - v.ty) / v.s };
+  }
+
+  /** The part of the page in view, in PDF points, or undefined when all of it is. @returns {[number, number, number, number] | undefined} */
+  visible() {
+    if (!this.doc || this.pageIndex < 0) return undefined;
+    const size = this.size;
+    const p = this.toPage(0, 0);
+    const q = this.toPage(this.stageSize.w, this.stageSize.h);
+    const box = [Math.max(0, p.x), Math.max(0, p.y), Math.min(size.w, q.x), Math.min(size.h, q.y)].map(Math.round);
+    const whole = box[0] <= 1 && box[1] <= 1 && box[2] >= size.w - 1 && box[3] >= size.h - 1;
+    return whole || box[0] >= box[2] || box[1] >= box[3] ? undefined : /** @type {[number, number, number, number]} */ (box);
   }
 
   listen() {

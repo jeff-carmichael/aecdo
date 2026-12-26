@@ -47,7 +47,10 @@ Sheets are paired by number, then by title. The left panel lists what changed on
 
 - **Locked together** moves both sides as one when you pan and zoom. Turn it off (<kbd>l</kbd>) to move each side on its own.
 - **Overlay** (<kbd>o</kbd>) draws one page over the other: red is only in A, blue is only in B, black is in both. It catches linework the data doesn't describe.
+- **Cloud it on B** (<kbd>M</kbd>) puts a revision cloud around the change on a copy of B's PDF, in its **Revisions** [markup set](markups.md). Press it again to take the cloud off.
 - **Compare these two sheets** (<kbd>p</kbd>) treats the two sheets shown as versions of each other, for a sheet that was renumbered and renamed. Pick any sheet for each side from the menu above it.
+
+The [AI chat](assistant.md) (<kbd>a</kbd>) sees the comparison too, so you can ask "does this change affect the door schedule?" or "cloud every moved door".
 
 If the sets don't share any sheets, both open side by side so you can pick a sheet on each. <kbd>[</kbd> <kbd>]</kbd> step through the changes, and <kbd>Esc</kbd> closes the comparison. Changes come from the drawing data, so an item read a little differently in each set can show as a change.
 

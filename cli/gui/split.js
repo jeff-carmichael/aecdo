@@ -8,6 +8,8 @@ const PANES = ["sheets", "main", "chat"];
 /** @type {Record<SizedPane, number>} */
 const MIN = { sheets: 140, main: 220, chat: 260 };
 const MIN_PDF = 240;
+/** The list of changes and two PDFs need more room beside the chat than one PDF does. */
+const MIN_COMPARE = 620;
 
 export class Splitter {
   /**
@@ -48,10 +50,15 @@ export class Splitter {
     else this.grid.style.setProperty(`--w-${pane}`, `${Math.round(width)}px`);
   }
 
+  /** The least room for what's beside the sized panes. */
+  get rest() {
+    return this.grid.querySelector("#compare:not([hidden])") ? MIN_COMPARE : MIN_PDF;
+  }
+
   /** The room left for one pane once the PDF keeps its minimum and the other panes keep their widths. @param {SizedPane} pane */
   room(pane) {
     const others = PANES.filter((p) => p !== pane && this.shown(p)).reduce((sum, p) => sum + this.el(p).getBoundingClientRect().width, 0);
-    return this.grid.clientWidth - MIN_PDF - others;
+    return this.grid.clientWidth - this.rest - others;
   }
 
   /** Puts the chosen widths back, narrower where the window can't fit them. Call after showing or hiding a pane. */
@@ -60,7 +67,7 @@ export class Splitter {
     const sized = PANES.filter((p) => this.chosen[p] && this.shown(p));
     if (!sized.length) return;
     const used = PANES.filter((p) => this.shown(p)).reduce((sum, p) => sum + this.el(p).getBoundingClientRect().width, 0);
-    const over = used + MIN_PDF - this.grid.clientWidth;
+    const over = used + this.rest - this.grid.clientWidth;
     if (over <= 0) return;
     const give = sized.reduce((sum, p) => sum + Math.max(0, (this.chosen[p] ?? 0) - MIN[p]), 0);
     if (give <= 0) return;

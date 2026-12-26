@@ -57,8 +57,9 @@ export function renderMarkdown(text, sheets) {
     html = html.replace(/(<a [^>]*>.*?<\/a>)|`([^`]+)`/g, (m, a, code) => (a ? m : `<code>${code}</code>`));
     html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     // Sheet numbers like A101 or S-201 become links; skip text inside tags, links and code.
-    html = html.replace(/(<code>.*?<\/code>|<a [^>]*>.*?<\/a>)|(<[^>]+>)|([A-Za-z]{0,3}[-.]?\d[\w.-]*)/g, (m, code, tag, word) => {
-      if (code || tag || !word) return m;
+    html = html.replace(/(<code>.*?<\/code>|<a [^>]*>.*?<\/a>)|(<[^>]+>)|([A-Za-z]{0,3}[-.]?\d[\w.-]*)/g, (m, code, tag, word, /** @type {number} */ at, /** @type {string} */ all) => {
+      // 3'-0" is a length, not sheet 3.
+      if (code || tag || !word || /^('|"|&quot;|&#39;)/.test(all.slice(at + m.length))) return m;
       const clean = word.replace(/[.,;:]+$/, "");
       if (!sheets.has(clean.toUpperCase())) return m;
       return `<a href="#" class="sheet-link" data-sheet="${escapeHtml(clean)}">${escapeHtml(clean)}</a>${escapeHtml(word.slice(clean.length))}`;
@@ -119,9 +120,9 @@ export class ChatPanel {
    * @param {HTMLElement} root
    * @param {{
    *   api: (path: string, body?: unknown) => Promise<any>,
+   *   screen: () => unknown,
    *   onSheetLink: (sheet: string) => void,
    *   onSourceLink: (id: string) => void,
-   *   onLeave: () => void,
    *   openSettings: () => void,
    *   openFile: (url: string) => void,
    * }} deps
@@ -411,11 +412,12 @@ export class ChatPanel {
 
   /** @param {string} text */
   async send(text) {
+    const screen = this.deps.screen();
     this.hidePast();
     await this.ensureThread();
     const id = this.current;
     if (!id) return;
-    await this.deps.api("api/chat/send", { thread: id, text });
+    await this.deps.api("api/chat/send", { thread: id, text, screen });
   }
 
   /** @param {KeyboardEvent} e */
@@ -576,7 +578,7 @@ export class ChatPanel {
       const recent = this.past.filter((c) => !c.open).slice(0, 3);
       const more = this.past.length > recent.length ? `<button class="chip" data-past>All ${this.past.length} past chats</button>` : "";
       const pickUp = recent.length ? `<div class="past"><p class="past-label">Or carry on with a past chat:</p>${recent.map((c) => this.pastRow(c, false)).join("")}${more}</div>` : "";
-      empty.innerHTML = `<p>Ask about what you're looking at. The AI sees the open sheet, can move around the set, point things out on the PDF, propose markups, and take notes.</p>
+      empty.innerHTML = `<p>Ask about what you're looking at. The AI knows what's on screen with each question, also while you compare two sets. It can move around the set, point things out on the PDF, propose markups, and take notes.</p>
 <ul><li>What's on this sheet?</li><li>Check the door schedule against the plans</li><li>Cloud anything that looks wrong here</li></ul>
 ${pickUp}<p class="dim">Each chat is its own conversation, saved with this drawing set. Ctrl+T opens another; [ and ] switch between them; r shows past chats.</p>`;
       this.log.append(empty);

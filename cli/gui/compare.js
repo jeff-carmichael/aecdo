@@ -12,7 +12,7 @@ import { PdfView } from "./pdf-view.js";
  * @typedef {{ a: SheetRef, b: SheetRef, by: "number" | "title" | "hand", changes: Change[] }} Pair
  * @typedef {{ name: string, file: string, sheets: SheetRef[], pdf: boolean }} Side
  * @typedef {{ a: Side, b: Side, pairs: Pair[], onlyA: SheetRef[], onlyB: SheetRef[] }} CompareInfo
- * @typedef {{ heading?: boolean, label?: string, count?: string, change?: Change, pair?: Pair, sheet?: SheetRef, side?: "a" | "b", dup?: boolean }} Row
+ * @typedef {{ heading?: boolean, label?: string, count?: string, change?: Change, n?: number, pair?: Pair, sheet?: SheetRef, side?: "a" | "b", dup?: boolean }} Row
  * @typedef {{
  *   api: (path: string, body?: unknown) => Promise<any>,
  *   toast: (text: string, level?: "warn" | "info") => void,
@@ -34,13 +34,13 @@ const sheetName = (s) => `${s.sheetNumber} ${s.title}`;
 /** Points around a change to keep in view, so a small tag is shown with what's near it. */
 const CONTEXT = 240;
 
-/** The box around both sides' boxes, at least CONTEXT across. @param {(BBox | undefined)[]} boxes */
-function union(boxes) {
+/** The box around both sides' boxes, at least `min` across. @param {(BBox | undefined)[]} boxes */
+function union(boxes, min = 0) {
   const b = /** @type {BBox[]} */ (boxes.filter(Boolean));
   if (!b.length) return undefined;
   const [x0, y0, x1, y1] = [Math.min(...b.map((x) => x[0])), Math.min(...b.map((x) => x[1])), Math.max(...b.map((x) => x[2])), Math.max(...b.map((x) => x[3]))];
-  const padX = Math.max(0, CONTEXT - (x1 - x0)) / 2;
-  const padY = Math.max(0, CONTEXT - (y1 - y0)) / 2;
+  const padX = Math.max(0, min - (x1 - x0)) / 2;
+  const padY = Math.max(0, min - (y1 - y0)) / 2;
   return /** @type {BBox} */ ([x0 - padX, y0 - padY, x1 + padX, y1 + padY]);
 }
 
@@ -103,8 +103,17 @@ export class CompareView {
     this.active = false;
     /** @type {CompareInfo | undefined} */
     this.info = undefined;
-    /** @type {{ a?: SheetRef, b?: SheetRef, pair?: Pair, change?: Change }} */
+    /**
+     * The sheets shown, and the change picked (`n` is its number among all changes, as the server counts them).
+     * `spot` is a place to outline that isn't a change, from a link in the chat.
+     * @type {{ a?: SheetRef, b?: SheetRef, pair?: Pair, change?: Change, n?: number, spot?: { a?: { bbox?: BBox }, b?: { bbox?: BBox } } }}
+     */
     this.cur = {};
+    /** Changes clouded on B, by number. @type {Set<number>} */
+    this.clouded = new Set();
+    this.clouding = false;
+    /** One redraw of B at a time. @type {Promise<void>} */
+    this.refreshing = Promise.resolve();
     this.locked = true;
     this.overlay = false;
     this.syncing = false;
@@ -140,6 +149,7 @@ export class CompareView {
     $("cmp-zoom-out").addEventListener("click", () => this.zoomBy(0.8));
     $("cmp-fit").addEventListener("click", () => this.fit());
     $("cmp-close").addEventListener("click", () => void this.close());
+    $("cmp-cloud").addEventListener("click", () => void this.toggleCloud());
     $("cmp-note-ok").addEventListener("click", () => {
       this.noteDismissed = true;
       $("cmp-note").hidden = true;
@@ -160,6 +170,7 @@ export class CompareView {
   /** Compares two sets in the folder, A the older; shows the result over the open set. */
   async start(/** @type {string} */ a, /** @type {string} */ b) {
     const info = await this.deps.api("api/compare", { a, b });
+    this.clouded = await this.loadClouds();
     this.active = true;
     this.seq++;
     this.noteDismissed = false;
@@ -177,7 +188,7 @@ export class CompareView {
     this.show(info);
     await Promise.all(
       /** @type {const} */ (["a", "b"]).map((side) =>
-        info[side].pdf ? this.pdf(side).open(`compare/${side}.pdf?v=${this.seq}`, `compare-${side}-${this.seq}`).catch((/** @type {Error} */ err) => this.deps.toast(`Couldn't open ${info[side].file}'s PDF: ${err.message}`, "warn")) : undefined
+        info[side].pdf ? this.openPdf(side) : undefined
       )
     );
     const first = this.list.selectedRow;
@@ -194,6 +205,15 @@ export class CompareView {
     this.info = undefined;
     await this.deps.api("api/compare/close", {}).catch(() => undefined);
     this.deps.onClose();
+  }
+
+  /** @param {"a" | "b"} side */
+  async openPdf(side) {
+    try {
+      await this.pdf(side).open(`compare/${side}.pdf?v=${this.seq}`, `compare-${side}-${this.seq}`);
+    } catch (err) {
+      this.deps.toast(`Couldn't open ${this.info?.[side].file}'s PDF: ${/** @type {Error} */ (err).message}`, "warn");
+    }
   }
 
   /** @param {"a" | "b"} side */
@@ -233,13 +253,15 @@ export class CompareView {
       rows.push({ heading: true, label: `B  ${info.b.name}` }, ...info.b.sheets.map((sheet) => ({ sheet, side: /** @type {const} */ ("b") })));
       return rows;
     }
+    let n = 0;
     for (const pair of info.pairs) {
       if (!pair.changes.length) continue;
       const head = pair.a.sheetNumber === pair.b.sheetNumber ? sheetName(pair.b) : `${pair.a.sheetNumber} → ${sheetName(pair.b)}`;
       rows.push({ heading: true, label: head + (pair.by === "hand" ? "  (paired by you)" : ""), count: String(pair.changes.length) });
+      /** @type {Map<string, number>} */
       const seen = new Map();
       for (const c of pair.changes) seen.set(c.what, (seen.get(c.what) ?? 0) + 1);
-      for (const change of pair.changes) rows.push({ change, pair, ...(seen.get(change.what) > 1 ? { dup: true } : {}) });
+      for (const change of pair.changes) rows.push({ change, n: ++n, pair, ...((seen.get(change.what) ?? 0) > 1 ? { dup: true } : {}) });
     }
     if (info.onlyB.length) rows.push({ heading: true, label: "Only in B", count: String(info.onlyB.length) }, ...info.onlyB.map((sheet) => ({ sheet, side: /** @type {const} */ ("b") })));
     if (info.onlyA.length) rows.push({ heading: true, label: "Only in A", count: String(info.onlyA.length) }, ...info.onlyA.map((sheet) => ({ sheet, side: /** @type {const} */ ("a") })));
@@ -260,7 +282,7 @@ export class CompareView {
       el.title = c.where;
       // Two changes with one name (a tree on two plans): say which drawing each is on.
       const on = row.dup && c.where ? ` <span class="where">on ${esc(c.where.split(" · ")[0])}</span>` : "";
-      el.innerHTML = `<span class="mk ${c.kind}">${MARK[c.kind]}</span><span class="chg"><span class="what">${esc(c.what)}${on}</span><span class="how">${howText(c)}</span></span>`;
+      el.innerHTML = `<span class="mk ${c.kind}">${MARK[c.kind]}</span><span class="chg"><span class="what">${esc(c.what)}${on}</span><span class="how">${howText(c)}</span></span>${row.n && this.clouded.has(row.n) ? '<span class="clouded" title="Clouded on B">☁</span>' : ""}`;
       return;
     }
     const s = row.sheet ?? row.pair?.b;
@@ -272,7 +294,7 @@ export class CompareView {
 
   /** @param {Row} row */
   pick(row) {
-    if (row.change && row.pair) return void this.showPair(row.pair, row.change);
+    if (row.change && row.pair) return void this.showPair(row.pair, row.change, row.n);
     if (row.pair) return void this.showPair(row.pair);
     if (row.sheet && row.side) this.chooseSheet(row.side, row.sheet);
   }
@@ -281,7 +303,7 @@ export class CompareView {
   chooseSheet(side, ref) {
     const pair = this.info?.pairs.find((p) => p[side].sheetNumber === ref.sheetNumber);
     if (pair) return void this.showPair(pair);
-    this.cur = { ...this.cur, [side]: ref, pair: undefined, change: undefined };
+    this.cur = { ...this.cur, [side]: ref, pair: undefined, change: undefined, n: undefined, spot: undefined };
     void this.render(side);
   }
 
@@ -291,9 +313,9 @@ export class CompareView {
     void this.render();
   }
 
-  /** @param {Pair} pair @param {Change} [change] */
-  async showPair(pair, change) {
-    this.cur = { a: pair.a, b: pair.b, pair, change };
+  /** @param {Pair} pair @param {Change} [change] @param {number} [n] */
+  async showPair(pair, change, n) {
+    this.cur = { a: pair.a, b: pair.b, pair, change, n };
     await this.render();
   }
 
@@ -313,7 +335,7 @@ export class CompareView {
     }
     const target = (/** @type {"a" | "b"} */ side) => {
       const ref = this.cur[side];
-      const bbox = this.cur.change?.[side]?.bbox;
+      const bbox = this.place?.[side]?.bbox;
       return ref && bbox ? { pageIndex: ref.pageIndex, bbox, label: this.cur.change?.what } : undefined;
     };
     const sides = /** @type {const} */ (["a", "b"]).filter((s) => !only || s === only);
@@ -330,10 +352,16 @@ export class CompareView {
     if (a || b) this.zoomToChange();
   }
 
+  /** What to outline and zoom to: the change picked, or the spot a link named. */
+  get place() {
+    return this.cur.change ?? this.cur.spot;
+  }
+
   /** Zooms both sides to the change, or fits the page when there's nothing to point at. */
   zoomToChange(animate = true) {
-    const { change, a, b } = this.cur;
-    const box = union([change?.a?.bbox, change?.b?.bbox]);
+    const { a, b } = this.cur;
+    const place = this.place;
+    const box = union([place?.a?.bbox, place?.b?.bbox], CONTEXT);
     if (this.overlay) {
       this.pdfO.applyView(box ? this.pdfO.targetView(box) : this.pdfO.fitView(), animate);
       return;
@@ -344,20 +372,18 @@ export class CompareView {
       return;
     }
     for (const side of /** @type {const} */ (["a", "b"])) {
-      const bbox = change?.[side]?.bbox;
+      const bbox = place?.[side]?.bbox;
       const v = this.pdf(side);
       if ((side === "a" ? a : b) && v.doc) v.applyView(bbox ? v.targetView(bbox) : v.fitView(), animate);
     }
   }
 
   renderDetail() {
-    const el = $("cmp-detail");
+    const el = $("cmp-detail-text");
     const { change, pair } = this.cur;
-    if (!pair) {
-      el.hidden = true;
-      return;
-    }
-    el.hidden = false;
+    $("cmp-detail").hidden = !pair;
+    this.renderCloud();
+    if (!pair) return;
     if (!change) {
       el.innerHTML = `<div class="kicker">No changes</div><h1>${esc(sheetName(pair.b))}</h1><div class="subtitle">${pair.a.sheetNumber === pair.b.sheetNumber ? "The data on this sheet is the same in both sets." : `Paired with ${esc(sheetName(pair.a))} in A.`}</div>`;
       return;
@@ -369,6 +395,92 @@ export class CompareView {
     if (change.moved) fields.push(`<dt>Position</dt><dd class="old">in A</dd><dd class="arrow">→</dd><dd class="new">moved ${esc(change.moved)}</dd>`);
     const note = change.kind === "added" ? `Only in B${change.note ? ` · ${esc(change.note)}` : ""}` : change.kind === "removed" ? `Only in A${change.note ? ` · ${esc(change.note)}` : ""}` : "";
     el.innerHTML = `<div class="kicker">${KIND[change.kind]} · ${esc(where)}</div><h1>${esc(change.what)}</h1>${fields.length ? `<dl class="diff">${fields.join("")}</dl>` : ""}${note ? `<div class="subtitle">${note}</div>` : ""}`;
+  }
+
+  /** Whether the change picked can be clouded: it has a place on the page, and B has a PDF. */
+  get canCloud() {
+    const { change, n } = this.cur;
+    return Boolean(n && this.info?.b.pdf && (change?.b?.bbox || change?.a?.bbox));
+  }
+
+  renderCloud() {
+    const btn = /** @type {HTMLButtonElement} */ ($("cmp-cloud"));
+    const on = this.cur.n !== undefined && this.clouded.has(this.cur.n);
+    btn.hidden = !this.canCloud;
+    btn.disabled = this.clouding;
+    btn.classList.toggle("primary", !on);
+    btn.textContent = on ? "Remove cloud from B" : "Cloud it on B";
+    btn.title = on ? "Take this change's cloud off B's copy (M)" : `Cloud this change on a copy of ${this.info?.b.name ?? "B"}'s PDF; the original isn't changed (M)`;
+  }
+
+  /** "Cloud it on B": marks the change on B's copy, or takes the mark off again. */
+  async toggleCloud() {
+    const { n } = this.cur;
+    if (this.clouding) return;
+    if (!n || !this.canCloud) return this.deps.message("Pick a change that has a place on the drawing to cloud it.");
+    this.clouding = true;
+    this.renderCloud();
+    try {
+      const r = await this.deps.api("api/compare/cloud", { change: n, on: !this.clouded.has(n) });
+      this.deps.toast(`${r.message}.`);
+    } catch (err) {
+      this.deps.toast(/** @type {Error} */ (err).message, "warn");
+    } finally {
+      this.clouding = false;
+      this.renderCloud();
+    }
+  }
+
+  /** @returns {Promise<Set<number>>} */
+  async loadClouds() {
+    const names = await this.deps.api("api/compare/clouds").catch(() => ({}));
+    return new Set(Object.keys(names).map(Number));
+  }
+
+  /** B's markups changed: draws its page again, where it was, and marks the clouded changes. */
+  refreshB() {
+    this.refreshing = this.refreshing.then(() => this.redrawB());
+    return this.refreshing;
+  }
+
+  async redrawB() {
+    if (!this.active) return;
+    this.clouded = await this.loadClouds();
+    this.list.refresh();
+    this.renderCloud();
+    this.seq++;
+    this.syncing = true;
+    this.pdfO.cancelDetail();
+    await this.openPdf("b");
+    this.syncing = false;
+    if (this.locked && !this.overlay && this.pdfA.doc) this.pdfB.applyView(this.pdfA.view, false);
+    if (this.overlay) await this.showOverlay();
+  }
+
+  /**
+   * The assistant moved the comparison, or a link in the chat named a place in it.
+   * @param {{ change?: number, side?: "a" | "b", sheet?: string, bbox?: BBox }} spot
+   */
+  async goTo({ change, side, sheet, bbox }) {
+    if (change) {
+      const i = this.list.rows.findIndex((r) => r.n === change);
+      if (i === this.list.selected) return this.pick(this.list.rows[i]);
+      if (i >= 0) return this.list.select(i);
+    }
+    const ref = side && this.info?.[side].sheets.find((s) => s.sheetNumber === sheet);
+    if (!side || !ref) return;
+    const pair = this.info?.pairs.find((p) => p[side].sheetNumber === sheet);
+    const spot = bbox ? { [side]: { bbox } } : undefined;
+    this.cur = pair ? { a: pair.a, b: pair.b, pair, spot } : { ...this.cur, [side]: ref, pair: undefined, change: undefined, n: undefined, spot };
+    await this.render(pair ? undefined : side);
+    if (spot) this.pdf(side).flash();
+  }
+
+  /** What's on screen, sent with each question to the AI. */
+  screen() {
+    const { a, b, n } = this.cur;
+    const [va, vb] = this.overlay ? [this.pdfO, this.pdfO] : [this.pdfA, this.pdfB];
+    return { a: a?.sheetNumber, b: b?.sheetNumber, change: n, overlay: this.overlay, visibleA: va.visible(), visibleB: vb.visible() };
   }
 
   renderBar() {
@@ -412,6 +524,8 @@ export class CompareView {
     const scale = from.view.s;
     this.overlay = on;
     this.renderBar();
+    // Its pages belong to the two PDFs, so it doesn't outlive a new copy of B.
+    if (!on) this.pdfO.clear();
     // Same place and zoom in the wider or narrower pane: keep the page point in the middle.
     const keep = (/** @type {PdfView} */ to) => {
       const { w, h } = to.stageSize;
@@ -423,14 +537,14 @@ export class CompareView {
 
   /** Draws the two current pages as one, in the overlay pane. */
   async showOverlay() {
-    const { a, b, change } = this.cur;
+    const { a, b } = this.cur;
     if (!a || !b || !this.pdfA.doc || !this.pdfB.doc) return;
     const docA = this.pdfA.doc;
     const docB = this.pdfB.doc;
     const doc = { numPages: 1, getPage: async () => overlayPage(await docA.getPage(a.pageIndex + 1), await docB.getPage(b.pageIndex + 1)) };
     $("cmp-overlay-what").textContent = a.sheetNumber === b.sheetNumber ? `${sheetName(b)}, overlaid` : `${a.sheetNumber} and ${b.sheetNumber}, overlaid`;
     await this.pdfO.useDoc(Promise.resolve(doc), `overlay-${this.seq}-${a.pageIndex}-${b.pageIndex}`);
-    const bbox = union([change?.a?.bbox, change?.b?.bbox]);
+    const bbox = union([this.place?.a?.bbox, this.place?.b?.bbox]);
     this.pdfO.setOverlay({ boxes: [], target: bbox ? { pageIndex: 0, bbox } : undefined });
     await this.pdfO.show(0, "keep");
   }
@@ -441,6 +555,7 @@ export class CompareView {
     if (!a || !b) return;
     try {
       const info = await this.deps.api("api/compare/pair", { a: a.sheetNumber, b: b.sheetNumber });
+      this.clouded = await this.loadClouds();
       this.show(info);
       this.locked = true;
       const i = this.list.rows.findIndex((r) => r.pair?.a.sheetNumber === a.sheetNumber && r.pair.b.sheetNumber === b.sheetNumber);
@@ -528,6 +643,9 @@ export class CompareView {
         return true;
       case "p":
         if (!$("cmp-pair").hidden) void this.pairShown();
+        return true;
+      case "M":
+        void this.toggleCloud();
         return true;
       case "z":
       case "Enter":

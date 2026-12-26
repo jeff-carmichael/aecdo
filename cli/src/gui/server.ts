@@ -7,8 +7,8 @@ import { assetPath, contentType } from "./assets.js";
 import { MARKUP_KINDS, type MarkupKind } from "../lib/markup.js";
 import { ASSISTANTS, ROUTE_ORDER, type AssistantName, type CustomApi, type RouteId } from "../lib/llm.js";
 import { PANES, THEMES, paneWidths, type GuiApp, type PaneWidths, type Theme } from "./app.js";
-import type { GuiSession } from "./session.js";
-import type { GuiCompare } from "./compare.js";
+import type { GuiSession, Screen } from "./session.js";
+import type { CompareScreen, GuiCompare } from "./compare.js";
 import type { BBox } from "../lib/pdf-page.js";
 
 export interface GuiServer {
@@ -127,6 +127,25 @@ function bbox(value: unknown): BBox | undefined {
   throw new HttpError(400, "bbox must be four numbers");
 }
 
+const isObject = (value: unknown): value is Body => typeof value === "object" && value !== null && !Array.isArray(value);
+const count = (value: unknown): number | undefined => (typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined);
+const string = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+/** What the app says is on screen with a question; anything malformed is left out. */
+function screen(value: unknown): Screen {
+  if (!isObject(value)) return {};
+  const { row, compare: c } = value;
+  const compare: CompareScreen | undefined = isObject(c)
+    ? { a: string(c.a), b: string(c.b), change: count(c.change), overlay: c.overlay === true, visibleA: bbox(c.visibleA), visibleB: bbox(c.visibleB) }
+    : undefined;
+  return {
+    page: count(value.page),
+    visible: bbox(value.visible),
+    ...(isObject(row) && typeof row.label === "string" ? { row: { label: row.label, ...(typeof row.id === "string" ? { id: row.id } : {}) } } : {}),
+    ...(compare ? { compare } : {}),
+  };
+}
+
 function assistantName(value: unknown): AssistantName | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   if (typeof value === "string" && value in ASSISTANTS) return value as AssistantName;
@@ -190,6 +209,18 @@ function routes(app: GuiApp): Record<string, Handler> {
         throw new HttpError(400, (err as Error).message);
       }
     },
+    "GET /api/compare/clouds": () => comparing(app).clouds(),
+    "POST /api/compare/cloud": async (b) => {
+      const n = count(b.change);
+      if (!n) throw new HttpError(400, '"change" must be a change number');
+      try {
+        return { message: await comparing(app).cloud(n, b.on !== false) };
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        throw new HttpError(400, (err as Error).message);
+      }
+    },
+    "POST /api/compare/find": (b) => comparing(app).find(str(b, "id")) ?? null,
     "POST /api/compare/close": () => {
       app.comparing = undefined;
       return { ok: true };
@@ -253,7 +284,7 @@ function routes(app: GuiApp): Record<string, Handler> {
       const thread = str(b, "thread");
       const text = str(b, "text");
       // The answer streams over the event stream; this request only starts it.
-      s.send(thread, text).catch((err: Error) => app.emit({ type: "toast", level: "warn", text: err.message }));
+      s.send(thread, text, screen(b.screen)).catch((err: Error) => app.emit({ type: "toast", level: "warn", text: err.message }));
       return { ok: true };
     },
     "POST /api/chat/stop": (b) => {

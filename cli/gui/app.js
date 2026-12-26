@@ -32,11 +32,13 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 /** @type {any} */ let set = null;
 /** @type {any} */ let state = null;
 /** @type {any} */ let shown = null;
-/** @type {"sheets" | "main" | "pdf" | "chat"} */ let focus = "sheets";
+/** @type {"sheets" | "main" | "pdf" | "chat" | "compare"} */ let focus = "sheets";
 let quitting = false;
 /** @type {any} */ let pdfInfo = null;
 /** Selected row for each place, so "back" lands where you were. */
 const cursors = new Map();
+/** The open set's PDF changed while the comparison covered it. */
+let pdfStale = false;
 let previewTimer = 0;
 let previewSeq = 0;
 let messageTimer = 0;
@@ -113,9 +115,9 @@ const mainList = new VirtualList($("main-list"), {
 
 const chat = new ChatPanel($("chat-pane"), {
   api,
-  onSheetLink: (sheet) => void openSheet(sheet),
+  screen: onScreen,
+  onSheetLink: (sheet) => void (compare.active ? compare.goTo({ side: "b", sheet }) : openSheet(sheet)),
   onSourceLink: (id) => void openSource(id),
-  onLeave: () => setFocus(state?.sheet ? "main" : "sheets"),
   openSettings: () => void settingsModal(),
   openFile: (url) =>
     void api("api/open-file", { url }).then(
@@ -136,9 +138,27 @@ const compare = new CompareView({
   onClose: () => {
     $("set-title").textContent = set?.title ?? "";
     if (shown) renderCrumbs(shown);
-    setFocus(focus);
+    splitter.fit();
+    if (pdfStale) void reloadPdf();
+    if (focus !== "chat") leaveChat();
+    renderHints();
   },
 });
+
+/** Focus goes back to what the chat is beside. */
+function leaveChat() {
+  setFocus(state?.sheet ? "main" : "sheets");
+}
+
+/** What's on screen right now, sent with each question so the AI answers about that. */
+function onScreen() {
+  if (compare.active) return { compare: compare.screen() };
+  const row = shown?.kind === "preview" ? undefined : mainList.selectedRow;
+  return {
+    ...(pdfInfo?.available && pdf.pageIndex >= 0 ? { page: pdf.pageIndex, visible: pdf.visible() } : {}),
+    ...(state?.sheet && row && !row.heading ? { row: { label: row.label, id: row.box?.id } } : {}),
+  };
+}
 
 /** @param {number} pageIndex */
 function sheetAt(pageIndex) {
@@ -162,6 +182,7 @@ async function boot() {
 
 /** @param {any} boot */
 async function start(boot) {
+  await compare.close();
   set = boot;
   state = boot.state;
   pdfInfo = boot.pdf;
@@ -232,6 +253,12 @@ async function loadPdf() {
   } catch (err) {
     showMissingPdf({ missing: [`Couldn't open ${info.name}: ${/** @type {Error} */ (err).message}`], choices: [] });
   }
+}
+
+async function reloadPdf() {
+  pdfStale = false;
+  pdfInfo = await api("api/pdf-info");
+  await loadPdf();
 }
 
 /** @param {any} info */
@@ -456,6 +483,10 @@ async function openSheet(sheet) {
  * @param {string} id
  */
 async function openSource(id) {
+  if (compare.active) {
+    const spot = await api("api/compare/find", { id });
+    return spot ? compare.goTo(spot) : message("That isn't in either of the sets being compared.");
+  }
   const s = await api("api/id", { id });
   applyState(s);
   if (s.target?.id !== id) return;
@@ -490,13 +521,14 @@ function schedulePreview(sheet, delay = 50) {
   }, delay);
 }
 
-/** @param {"sheets" | "main" | "pdf" | "chat"} f */
+/** @param {"sheets" | "main" | "pdf" | "chat" | "compare"} f */
 function setFocus(f) {
+  if (compare.active && f !== "chat") f = "compare";
   if (f === "main" && !state?.sheet) f = "sheets";
   if (f === "chat") openChat();
   if (f !== "sheets") stopPickingSet();
   if (f !== "pdf" && pdf.selectedMarkup) pdf.selectMarkup(undefined);
-  const leavingPreview = focus === "sheets" && f !== "sheets";
+  const leavingPreview = f !== "sheets" && !compare.active;
   focus = f;
   for (const p of document.querySelectorAll(".pane")) p.classList.toggle("focused", /** @type {HTMLElement} */ (p).dataset.focus === f);
   if (leavingPreview && shown?.kind === "preview" && state) {
@@ -508,6 +540,7 @@ function setFocus(f) {
     const row = sheetList.selectedRow;
     if (row && state && !state.sheet) schedulePreview(row.n, 0);
   } else if (f === "main") $("main-list").focus({ preventScroll: true });
+  else if (f === "compare") $("cmp-list").focus({ preventScroll: true });
   else if (f === "pdf") $("pdf-stage").focus({ preventScroll: true });
   else if (f === "chat") {
     // The chat pane takes focus without jumping into the input, so [ ] switch chats; Enter or a starts typing.
@@ -519,7 +552,7 @@ function setFocus(f) {
 }
 
 function cycleFocus(/** @type {number} */ dir) {
-  /** @type {("sheets" | "main" | "pdf" | "chat")[]} */
+  /** @type {(typeof focus)[]} */
   const order = ["sheets", "main", "pdf"];
   if (!$("chat-pane").hidden) order.push("chat");
   const i = order.indexOf(focus);
@@ -527,7 +560,7 @@ function cycleFocus(/** @type {number} */ dir) {
 }
 
 function renderHints() {
-  let hints = (compare.active ? HINTS.compare : pickingSet ? (picks.length === 2 ? HINTS.compareSets : HINTS.sets) : focus === "chat" && chat.typing ? HINTS.chatInput : focus === "pdf" && pdf.selectedMarkup ? HINTS.markup : HINTS[focus]) ?? [];
+  let hints = (pickingSet ? (picks.length === 2 ? HINTS.compareSets : HINTS.sets) : focus === "chat" && chat.typing ? HINTS.chatInput : focus === "pdf" && pdf.selectedMarkup ? HINTS.markup : HINTS[focus]) ?? [];
   if (focus === "sheets" && !pickingSet && find.value.trim()) hints = [...hints, ["Esc", "show all sheets"]];
   $("hints").innerHTML = hints.map(([k, v]) => `<span><kbd>${esc(k)}</kbd> ${esc(v)}</span>`).join("");
 }
@@ -655,8 +688,8 @@ async function startCompare() {
   stopPickingSet();
   try {
     await compare.start(picks[0], picks[1]);
-    if (!$("chat-pane").hidden) toggleChat();
-    renderHints();
+    splitter.fit();
+    setFocus("compare");
   } catch (err) {
     toast(/** @type {Error} */ (err).message, "warn");
   }
@@ -792,7 +825,7 @@ function toggleChat() {
     app.classList.remove("chat-open");
     $("chat-btn").textContent = "Ask AI";
     splitter.fit();
-    if (focus === "chat") setFocus(state?.sheet ? "main" : "sheets");
+    if (focus === "chat") leaveChat();
   }
 }
 
@@ -1869,10 +1902,13 @@ function listen() {
         void refreshMarkups();
         break;
       case "pdf":
-        void api("api/pdf-info").then((info) => {
-          pdfInfo = info;
-          return loadPdf();
-        });
+        if (compare.active) pdfStale = true;
+        else void reloadPdf();
+        break;
+      case "compare":
+        if (!compare.active) break;
+        if (ev.show) void compare.goTo(ev.show);
+        else void compare.refreshB();
         break;
       case "toast":
         toast(ev.text, ev.level);
@@ -1936,6 +1972,22 @@ function onProcess(ev) {
 let digits = "";
 let digitTimer = 0;
 
+/** Keys that work the same with the comparison on screen: the chat's, Settings, help, and quit. */
+const CHAT_KEYS = ["a", "@", "t", "r", "c", "?", ",", "q"];
+
+/**
+ * Keys while comparing. From the chat, Tab and Esc go back to the changes and [ ] still switch chats.
+ * @param {KeyboardEvent} e
+ */
+function compareKey(e) {
+  if (e.key === "Tab") setFocus(focus === "chat" || $("chat-pane").hidden ? "compare" : "chat");
+  else if (focus !== "chat") return compare.key(e);
+  else if (e.key === "Escape") leaveChat();
+  else if (e.key === "[" || e.key === "]") chat.cycle(e.key === "]" ? 1 : -1);
+  else return false;
+  return true;
+}
+
 /** @param {KeyboardEvent} e */
 function onKey(e) {
   if (modal) {
@@ -1955,27 +2007,17 @@ function onKey(e) {
     e.preventDefault();
     return void quit();
   }
-  if (compare.active) {
-    if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (compare.key(e)) return e.preventDefault();
-    const other = { "?": helpModal, ",": () => void settingsModal(), q: () => void quit() }[e.key];
-    if (other) {
-      e.preventDefault();
-      other();
-    }
-    return;
-  }
   if ((e.ctrlKey || e.metaKey) && (e.key === "t" || e.key === "T")) {
     e.preventDefault();
     setFocus("chat");
     return void chat.newThread();
   }
-  if ((e.ctrlKey || e.metaKey) && e.key === "f") {
+  if (!compare.active && (e.ctrlKey || e.metaKey) && e.key === "f") {
     e.preventDefault();
     return startFinding();
   }
   if (typing(e)) return;
-  if ((e.ctrlKey || e.metaKey) && (e.key === "c" || e.key === "C") && !window.getSelection()?.toString() && shown?.copy) {
+  if ((e.ctrlKey || e.metaKey) && (e.key === "c" || e.key === "C") && !window.getSelection()?.toString() && shown?.copy && !compare.active) {
     e.preventDefault();
     return void copyShown();
   }
@@ -2040,6 +2082,9 @@ function onKey(e) {
         }
     }
   }
+
+  if (compare.active && compareKey(e)) return handled();
+  if (compare.active && !CHAT_KEYS.includes(k)) return;
 
   if (e.shiftKey && k.startsWith("Arrow")) {
     handled();

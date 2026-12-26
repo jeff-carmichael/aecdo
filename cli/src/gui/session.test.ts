@@ -197,7 +197,7 @@ function fakeBridge(out: AssistantOutput, hooks: BridgeHooks): ChatBridge {
     describe: (name) => Promise.resolve({ label: name === "claude" ? "Claude" : "ChatGPT", detail: `${name}-model via test`, others: [] }),
     run: async (m: Mention) => {
       hooks.onTool("navigate", { command: "A101" });
-      hooks.onNavigate();
+      hooks.view.navigate("top");
       out.write(`(${m.assistant?.name}) `);
       out.write(`you asked: ${m.text}`);
       out.print("  done");
@@ -236,6 +236,32 @@ test("chat threads are separate conversations that start with the first model se
   assert.equal(await s.closeThread(a.id), undefined);
   assert.deepEqual(s.threadList().map((t) => t.id), [b.id]);
   await assert.rejects(s.send("t99", "hi"), /No chat/);
+});
+
+test("each question carries what's on screen: the sheet on the PDF, the picked row, and the markups there", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aecdo-gui-"));
+  copyFileSync(new URL("sample-drawing-package-1and2family.pdf", examples), join(dir, "sample-drawing-package-1and2family.pdf"));
+  const seen: Record<string, unknown>[] = [];
+  const { s } = session(house, join(dir, "sample-drawing-package-1and2family.jsonld"), (out, hooks) => ({
+    ...fakeBridge(out, hooks),
+    run: async () => void seen.push((await hooks.view.context()) as Record<string, unknown>),
+  }));
+  const { id } = await s.newThread();
+  const previewed = house.sheets[2];
+  await s.addMarkup({ kind: "cloud", text: "Check this wall", bbox: [100, 100, 200, 200], sheet: previewed.sheetNumber });
+  await s.send(id, "what's this?", { page: previewed.pageIndex, visible: [50, 50, 300, 300] });
+  const first = seen[0] as { view: string; onScreen: { sheet: string; zoomedInOn: number[]; markups: { text: string }[] }; previewedSheet: unknown };
+  assert.equal(first.view, "sheet list");
+  assert.equal(first.onScreen.sheet, `${previewed.sheetNumber} ${previewed.title}`);
+  assert.deepEqual(first.onScreen.zoomedInOn, [50, 50, 300, 300]);
+  assert.deepEqual(first.onScreen.markups.map((m) => m.text), ["Check this wall"]);
+  assert.equal(first.previewedSheet, previewed, "a sheet only previewed comes with its data");
+
+  s.openSheet(previewed.sheetNumber);
+  await s.send(id, "and now?", { page: previewed.pageIndex, row: { label: "Floor plan", id: "urn:uuid:1" } });
+  assert.equal(seen[1].view, "sheet");
+  assert.equal(seen[1].previewedSheet, undefined);
+  assert.deepEqual((seen[1].onScreen as { pickedRow: unknown }).pickedRow, { label: "Floor plan", id: "urn:uuid:1" });
 });
 
 test("there is always a chat open: one starts with the set, and closing the last opens a fresh one", async () => {
