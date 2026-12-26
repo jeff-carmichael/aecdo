@@ -24,14 +24,16 @@ export function loadPdfjs() {
  * @typedef {[number, number, number, number]} BBox
  * @typedef {{ bbox: BBox, pageIndex: number, id?: string, kind?: string, label?: string, command?: string }} Box
  * @typedef {{ s: number, tx: number, ty: number }} View
- * @typedef {{ name: string, kind: string, text: string, pageIndex: number, bbox?: BBox }} PdfMarkup
+ * @typedef {{ name: string, kind: string, text: string, pageIndex: number, bbox?: BBox, tip?: [number, number] }} PdfMarkup
+ * @typedef {{ by: [number, number] } | { tip: [number, number] }} MarkupMove
  */
 
 export class PdfView {
   /**
    * @param {HTMLElement} stage
-   * @param {{ onBoxClick?: (box: Box) => void, onMarkupClick?: (markup: PdfMarkup | undefined) => void, onRect?: (bbox: BBox, pageIndex: number) => void, onStatus?: (text: string) => void, onZoom?: (scale: number) => void }} hooks
-   *   `onMarkupClick` gets the markup clicked, or undefined for a click off every markup while one is selected
+   * @param {{ onBoxClick?: (box: Box) => void, onMarkupClick?: (markup: PdfMarkup | undefined) => void, onMarkupMove?: (markup: PdfMarkup, move: MarkupMove) => void, onRect?: (bbox: BBox, pageIndex: number) => void, onStatus?: (text: string) => void, onZoom?: (scale: number) => void }} hooks
+   *   `onMarkupClick` gets the markup clicked, or undefined for a click off every markup while one is selected;
+   *   `onMarkupMove` gets the selected markup dragged somewhere else, or a callout's arrow tip dragged
    */
   constructor(stage, hooks = {}) {
     this.stage = stage;
@@ -59,6 +61,8 @@ export class PdfView {
     this.selectedMarkup = undefined;
     /** @type {{ el: HTMLTextAreaElement, bbox: BBox, pageIndex: number } | undefined} */
     this.editor = undefined;
+    /** @type {{ name: string, by?: [number, number], tip?: [number, number] } | undefined} where the selected markup is being dragged to */
+    this.moving = undefined;
     this.renderToken = 0;
     /** @type {any} */
     this.baseTask = undefined;
@@ -479,11 +483,56 @@ export class PdfView {
     for (const m of this.markups) {
       if (m.pageIndex !== page || !m.bbox) continue;
       const pad = 2;
-      const r = rect([m.bbox[0] - pad, m.bbox[1] - pad, m.bbox[2] + pad, m.bbox[3] + pad], `markup kind-${m.kind}${m.name === this.selectedMarkup ? " selected" : ""}`);
+      const selected = m.name === this.selectedMarkup;
+      const r = rect([m.bbox[0] - pad, m.bbox[1] - pad, m.bbox[2] + pad, m.bbox[3] + pad], `markup kind-${m.kind}${selected ? " selected" : ""}`);
       const t = document.createElementNS(SVG, "title");
-      t.textContent = m.name === this.selectedMarkup ? `${m.text}\n\nClick to edit the text, Delete to remove it` : `${m.text}\n\nClick to select`;
+      t.textContent = selected ? `${m.text}\n\nDrag to move, click to edit the text, Delete to remove it` : `${m.text}\n\nClick to select`;
       r.append(t);
+      if (selected) this.drawMoving(m, rect);
     }
+  }
+
+  /**
+   * The selected markup's drag handles and, while it's dragged, where it will go: a callout's arrow
+   * tip gets a round handle, and its arrow is drawn to where the text box or tip is going.
+   * @param {PdfMarkup} m
+   * @param {(b: BBox, cls: string) => SVGRectElement} rect
+   */
+  drawMoving(m, rect) {
+    if (!m.bbox) return;
+    const mv = this.moving?.name === m.name ? this.moving : undefined;
+    const [dx, dy] = mv?.by ?? [0, 0];
+    const box = /** @type {BBox} */ ([m.bbox[0] + dx, m.bbox[1] + dy, m.bbox[2] + dx, m.bbox[3] + dy]);
+    if (mv?.by) rect([box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2], "markup-ghost");
+    const tip = mv?.tip ?? m.tip;
+    if (m.kind !== "callout" || !tip) return;
+    if (mv) {
+      const end = [Math.min(Math.max(tip[0], box[0]), box[2]), Math.min(Math.max(tip[1], box[1]), box[3])];
+      const line = document.createElementNS(SVG, "line");
+      line.setAttribute("x1", String(tip[0]));
+      line.setAttribute("y1", String(tip[1]));
+      line.setAttribute("x2", String(end[0]));
+      line.setAttribute("y2", String(end[1]));
+      line.setAttribute("class", "markup-ghost");
+      line.setAttribute("vector-effect", "non-scaling-stroke");
+      this.svg.append(line);
+    }
+    const handle = document.createElementNS(SVG, "circle");
+    handle.setAttribute("cx", String(tip[0]));
+    handle.setAttribute("cy", String(tip[1]));
+    handle.setAttribute("r", String(5 / this.view.s));
+    handle.setAttribute("class", "markup-tip");
+    handle.setAttribute("vector-effect", "non-scaling-stroke");
+    const t = document.createElementNS(SVG, "title");
+    t.textContent = "Drag to point the arrow somewhere else";
+    handle.append(t);
+    this.svg.append(handle);
+  }
+
+  /** Whether a page point is on the selected callout's arrow tip handle. */
+  onTipHandle(/** @type {number} */ x, /** @type {number} */ y) {
+    const m = this.selected;
+    return !!(m?.kind === "callout" && m.tip && m.pageIndex === this.pageIndex && Math.hypot(x - m.tip[0], y - m.tip[1]) <= 8 / this.view.s);
   }
 
   // ── Markups ────────────────────────────────────────────
@@ -632,12 +681,18 @@ export class PdfView {
       { passive: false }
     );
 
-    /** @type {{ x: number, y: number, tx: number, ty: number, moved: boolean, band: boolean } | undefined} */
+    /** @type {{ x: number, y: number, tx: number, ty: number, moved: boolean, band: boolean, markup?: "move" | "tip" } | undefined} */
     let drag;
     stage.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       stage.setPointerCapture(e.pointerId);
       drag = { x: e.clientX, y: e.clientY, tx: this.view.tx, ty: this.view.ty, moved: false, band: e.shiftKey };
+      const sel = this.selected;
+      if (e.shiftKey || !sel) return;
+      const r = stage.getBoundingClientRect();
+      const p = this.toPage(e.clientX - r.left, e.clientY - r.top);
+      if (this.onTipHandle(p.x, p.y)) drag.markup = "tip";
+      else if (this.markupAt(p.x, p.y) === sel) drag.markup = "move";
     });
     stage.addEventListener("pointermove", (e) => {
       if (!drag) return;
@@ -645,6 +700,21 @@ export class PdfView {
       const dy = e.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
+      const sel = this.selected;
+      if (drag.markup && sel?.bbox) {
+        const r = stage.getBoundingClientRect();
+        const p = this.toPage(e.clientX - r.left, e.clientY - r.top);
+        if (drag.markup === "tip") {
+          this.moving = { name: sel.name, tip: [clamp(p.x, 0, this.size.w), clamp(p.y, 0, this.size.h)] };
+        } else {
+          const [x0, y0, x1, y1] = sel.bbox;
+          const by = /** @type {[number, number]} */ ([clamp(dx / this.view.s, -x0, this.size.w - x1), clamp(dy / this.view.s, -y0, this.size.h - y1)]);
+          this.moving = { name: sel.name, by };
+        }
+        stage.classList.add("moving-markup");
+        this.drawOverlay();
+        return;
+      }
       if (drag.band) {
         const r = stage.getBoundingClientRect();
         const x0 = Math.min(drag.x, e.clientX) - r.left;
@@ -661,6 +731,23 @@ export class PdfView {
       drag = undefined;
       stage.classList.remove("panning");
       if (!d) return;
+      const mv = this.moving;
+      if (mv) {
+        this.moving = undefined;
+        stage.classList.remove("moving-markup");
+        const m = this.markups.find((x) => x.name === mv.name);
+        if (m) {
+          // Show it where it was dropped until the reloaded PDF draws it there.
+          if (mv.by && m.bbox) {
+            const [dx, dy] = mv.by;
+            m.bbox = [m.bbox[0] + dx, m.bbox[1] + dy, m.bbox[2] + dx, m.bbox[3] + dy];
+          }
+          if (mv.tip) m.tip = mv.tip;
+          this.hooks.onMarkupMove?.(m, mv.tip ? { tip: round(mv.tip) } : { by: round(mv.by ?? [0, 0]) });
+        }
+        this.drawOverlay();
+        return;
+      }
       const r = stage.getBoundingClientRect();
       if (d.band && d.moved) {
         this.band.hidden = true;
@@ -682,6 +769,11 @@ export class PdfView {
     stage.addEventListener("pointercancel", () => {
       drag = undefined;
       this.band.hidden = true;
+      if (this.moving) {
+        this.moving = undefined;
+        stage.classList.remove("moving-markup");
+        this.drawOverlay();
+      }
     });
     stage.addEventListener("dblclick", (e) => {
       const r = stage.getBoundingClientRect();
@@ -707,6 +799,15 @@ export class PdfView {
     }
     return best;
   }
+}
+
+function clamp(/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) {
+  return Math.min(Math.max(v, lo), Math.max(lo, hi));
+}
+
+/** @param {[number, number]} p */
+function round(p) {
+  return /** @type {[number, number]} */ (p.map((v) => Math.round(v * 10) / 10));
 }
 
 /**

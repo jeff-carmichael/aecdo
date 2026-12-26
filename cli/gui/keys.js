@@ -63,7 +63,7 @@ export const HINTS = {
   sheets: [["↑↓", "move"], ["Enter", "open"], ["/", "find"], ["s", "sets"], ["a", "ask AI"], ["?", "keys"]],
   sets: [["↑↓", "move"], ["Enter", "open this set"], ["Esc", "back to the sheets"], ["s", "hide"]],
   main: [["↑↓", "move"], ["Enter", "open"], ["←", "back"], ["u", "up"], ["z", "zoom to it"], ["a", "ask AI"], ["?", "keys"]],
-  markup: [["Delete", "remove markup"], ["Enter  or  click", "edit text"], ["Esc", "deselect"], ["Tab", "back to lists"]],
+  markup: [["Drag", "move"], ["Delete", "remove markup"], ["Enter  or  click", "edit text"], ["Esc", "deselect"], ["Tab", "back to lists"]],
   pdf: [["arrows", "pan"], ["+ −", "zoom"], ["f", "fit"], ["z", "zoom to selection"], ["Tab", "back to lists"], ["?", "keys"]],
   chat: [["type", "ask"], ["[ ]", "switch chats"], ["Ctrl+T", "new chat"], ["Delete", "close chat"], ["↑", "scroll"], ["↓", "scroll, then type"], ["Esc", "leave"]],
   chatInput: [["Enter", "send"], ["Shift+Enter", "new line"], ["Tab", "complete @model"], ["↑", "scroll answers"], ["Ctrl+T", "new chat"], ["Esc", "stop / stop typing"]],

@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import {
   DEFAULT_MARKUP_SET,
   MARKUP_KINDS,
-  editSavedMarkup,
+  changeSavedMarkup,
   listSavedMarkups,
   markupCopyPath,
   markupHistory,
@@ -394,8 +394,26 @@ export class MarkupSession {
       const one = await this.find(which);
       if (one.text === value) return "No change.";
       const said = `${one.kind} ${one.sheetNumber}: ${short(value)}`;
-      this.saves.push(await editSavedMarkup(copy, one.name, value, this.note("edit", `Edited ${said}`), this.deps.now?.()));
+      this.saves.push(await changeSavedMarkup(copy, one.name, { text: value }, this.note("edit", `Edited ${said}`), this.deps.now?.()));
       return `Edited ${said}`;
+    });
+  }
+
+  /**
+   * Moves markup `which` (its number from list(), from 1, or its name) by `by` [dx, dy] points on the
+   * page as displayed, y down, or points a callout's arrow at `tip`.
+   */
+  async move(which: number | string, to: { by?: [number, number]; tip?: [number, number] }): Promise<string> {
+    return this.write(async () => {
+      const copy = this.savedCopy();
+      if (!copy) throw new Error("There are no markups in this set.");
+      const one = await this.find(which);
+      if (to.tip && one.kind !== "callout") throw new Error("Only a callout has an arrow to point.");
+      if (!to.tip && !(to.by && (to.by[0] || to.by[1]))) return "No change.";
+      const said = `${one.kind} ${one.sheetNumber}: ${short(one.text)}`;
+      const text = to.tip ? `Pointed ${said}` : `Moved ${said}`;
+      this.saves.push(await changeSavedMarkup(copy, one.name, to, this.note("move", text), this.deps.now?.()));
+      return text;
     });
   }
 

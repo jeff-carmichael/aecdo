@@ -5,10 +5,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { PDFDocument, PDFName, PDFDict, PDFHexString, PDFNumber, PDFString, degrees } from "pdf-lib";
+import { PDFArray, PDFDocument, PDFName, PDFDict, PDFHexString, PDFNumber, PDFRawStream, PDFString, degrees } from "pdf-lib";
 import {
   displayUpToUser,
-  editSavedMarkup,
+  changeSavedMarkup,
   listSavedMarkups,
   markupCopyPath,
   markupHistory,
@@ -281,7 +281,7 @@ test("edit changes a markup's text as a new step; a callout's box stays put; his
     }
 
     for (const m of before) {
-      const record = await editSavedMarkup(out, m.name, `${m.text}, reworded with a much longer comment than before`, note(`Edited ${m.name}`));
+      const record = await changeSavedMarkup(out, m.name, { text: `${m.text}, reworded with a much longer comment than before` }, note(`Edited ${m.name}`));
       assert.equal(record.path, out);
     }
     const after = await listSavedMarkups(out);
@@ -296,13 +296,65 @@ test("edit changes a markup's text as a new step; a callout's box stays put; his
       }
     });
     checkNewestXref(await readFile(out));
-    await assert.rejects(editSavedMarkup(out, "aecdo-gone", "x"), /isn't in the file/);
+    await assert.rejects(changeSavedMarkup(out, "aecdo-gone", { text: "x" }), /isn't in the file/);
 
     const { steps } = markupHistory(await readFile(out));
     assert.equal(steps.length, 1 + before.length);
     assert.equal(steps[1].op, "edit");
     await restoreMarkups(out, steps[0].end, { ...note("back"), op: "restore" });
     assert.deepEqual((await listSavedMarkups(out)).map((m) => m.text), before.map((m) => m.text));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("move shifts a markup on every rotation as a new step; a callout's arrow keeps pointing at its target until the tip moves", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aecdo-markup-"));
+  try {
+    const src = join(dir, "plans.pdf");
+    await sourcePdf(src, true);
+    const out = join(dir, "plans-markups.pdf");
+    const marks = ROTATIONS.flatMap((_, i) => [markup("cloud", i, [100, 100, 300, 200]), markup("note", i), markup("callout", i)]);
+    const note = (text: string) => ({ op: "move" as const, set: "Markups", text, time: "2026-12-26T00:00:00Z" });
+    await saveMarkups({ sourcePdf: src, outPath: out, markups: marks, note: { ...note("added"), op: "add" } });
+    const before = await listSavedMarkups(out);
+    for (const m of before) await changeSavedMarkup(out, m.name, { by: [40, -25] }, note(`Moved ${m.name}`));
+    const after = await listSavedMarkups(out);
+    assert.deepEqual(after.map((m) => m.name), before.map((m) => m.name), "same markups, same order");
+    after.forEach((m, i) => {
+      const was = before[i];
+      const where = `${m.kind} on page ${m.pageIndex}`;
+      assert.deepEqual(m.bbox!.map(Math.round), was.bbox!.map((v, j) => Math.round(v + (j % 2 ? -25 : 40))), `${where} moved by the drag`);
+      assert.equal(m.text, was.text);
+      if (m.kind === "callout") assert.deepEqual(m.tip, was.tip, `${where} still points at its target`);
+    });
+    checkNewestXref(await readFile(out));
+
+    // The appearance moves with the cloud, so viewers that don't redraw it show it in the new place.
+    const doc = await PDFDocument.load(await readFile(out));
+    const cloud = doc.getPage(1).node.lookup(PDFName.of("Annots"), PDFArray).asArray().map((r) => doc.context.lookup(r, PDFDict)).find((d) => d.get(PDFName.of("Subtype")) === PDFName.of("Polygon"))!;
+    const ap = cloud.lookup(PDFName.of("AP"), PDFDict).lookup(PDFName.of("N")) as PDFRawStream;
+    const matrix = ap.dict.lookup(PDFName.of("Matrix"), PDFArray).asArray().map((v) => (v as PDFNumber).asNumber());
+    const rect = cloud.lookup(PDFName.of("Rect"), PDFArray).asArray().map((v) => (v as PDFNumber).asNumber());
+    const bbox = ap.dict.lookup(PDFName.of("BBox"), PDFArray).asArray().map((v) => (v as PDFNumber).asNumber());
+    assert.deepEqual([bbox[0] + matrix[4], bbox[1] + matrix[5]].map(Math.round), rect.slice(0, 2).map(Math.round), "appearance shifted onto the new /Rect");
+
+    const callout = after.find((m) => m.kind === "callout" && m.pageIndex === 3)!;
+    await changeSavedMarkup(out, callout.name, { tip: [100, 120] }, note("Pointed"));
+    const pointed = (await listSavedMarkups(out)).find((m) => m.name === callout.name)!;
+    assert.deepEqual(pointed.tip?.map(Math.round), [100, 120], "the arrow points at the new spot");
+    assert.deepEqual(pointed.bbox!.slice(0, 2).map(Math.round), callout.bbox!.slice(0, 2).map(Math.round), "and the text box stays");
+
+    const note0 = after.find((m) => m.kind === "note" && m.pageIndex === 0)!;
+    await changeSavedMarkup(out, note0.name, { by: [-100000, 100000] }, note("Far"));
+    const kept = (await listSavedMarkups(out)).find((m) => m.name === note0.name)!;
+    assert.equal(Math.round(kept.bbox![0]), 0, "a move stays on the page");
+    assert.equal(Math.round(kept.bbox![3]), 1728);
+
+    const { steps } = markupHistory(await readFile(out));
+    assert.equal(steps.at(-1)!.op, "move");
+    await restoreMarkups(out, steps[0].end, { ...note("back"), op: "restore" });
+    assert.deepEqual((await listSavedMarkups(out)).map((m) => m.bbox), before.map((m) => m.bbox), "history puts them back");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

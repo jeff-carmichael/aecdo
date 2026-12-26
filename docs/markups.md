@@ -14,12 +14,13 @@ Add clouds, callouts, and notes that Bluebeam and Acrobat open as normal markups
 
 Markups save as you add them, to a copy beside your PDF: `plans-markups.pdf`. Your original isn't changed.
 
-## Change or delete a markup
+## Change, move, or delete a markup
 
 Click a markup on the PDF to select it. Then:
 
 - <kbd>Delete</kbd> or <kbd>Backspace</kbd> removes it.
 - Click it again (or press <kbd>Enter</kbd>) to change its text. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels.
+- Drag it to move it. For a callout, dragging the text box keeps the arrow pointing at the same spot; drag the round handle on the arrow's tip to point it somewhere else.
 
 A cloud is picked by its outline, so you can still click what's inside it. Changes save right away and show in the history, so <kbd>u</kbd> in the markups list takes them back.
 

@@ -142,6 +142,12 @@ test("markups: added from the selection go straight into a copy the pane shows",
   assert.ok(events.filter((e) => e.type === "pdf").length > reloads, "the pane reloads");
   assert.equal((await s.markupsInfo()).markups[0].text, "Check egress window size");
   await assert.rejects(s.markupsAction("edit", { text: "x" }), /Which markup/);
+  const at = (await s.markupsInfo()).markups[0].bbox!;
+  assert.match(await s.markupsAction("move", { markup: picked.name, by: [30, 20] }), /^Moved cloud 2: Check egress window size/);
+  assert.deepEqual((await s.markupsInfo()).markups[0].bbox!.map(Math.round), at.map((v, i) => Math.round(v + (i % 2 ? 20 : 30))), "dragged on the PDF");
+  await assert.rejects(s.markupsAction("move", { markup: picked.name, tip: [1, 1] }), /Only a callout/);
+  assert.equal(await s.markupsAction("undo"), "Undone.");
+  assert.deepEqual((await s.markupsInfo()).markups[0].bbox, at);
   assert.match(await s.markupsAction("delete", { markup: picked.name }), /^Deleted cloud 2/);
   assert.equal(await s.markupsAction("undo"), "Undone.");
   assert.equal(await s.markupsAction("undo"), "Undone.");
