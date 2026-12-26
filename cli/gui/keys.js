@@ -12,6 +12,7 @@ export const SHORTCUTS = [
       ["1 2 3 …", "pick a row by its number"],
       ["/", "find a sheet by number or title; ↓ goes into the matches, Esc shows all"],
       ["s", "show or hide the other drawing sets in this folder"],
+      ["Space  or  x", "in the drawing sets: pick two to compare (the first is A, the older)"],
       ["Tab", "switch between the sheet list, the contents, and the PDF"],
       ["Home  End  PgUp  PgDn", "jump in the list"],
     ],
@@ -46,6 +47,18 @@ export const SHORTCUTS = [
     ],
   ],
   [
+    "Comparing two sets",
+    [
+      ["↑ ↓", "move through the changes and sheets"],
+      ["[  ]", "previous or next change"],
+      ["o", "side by side or overlaid (red only in A, blue only in B)"],
+      ["l", "lock the two sides together, or let each pan and zoom on its own"],
+      ["p", "compare the two sheets shown, as versions of each other"],
+      ["z  or  Enter", "zoom to the change"],
+      ["Esc", "close the comparison"],
+    ],
+  ],
+  [
     "Other",
     [
       ["Ctrl+C  or  ⌘C", "copy the open note, or the open table (pastes into Excel as cells)"],
@@ -61,7 +74,9 @@ export const SHORTCUTS = [
 /** The short hints along the bottom, for where the focus is. */
 export const HINTS = {
   sheets: [["↑↓", "move"], ["Enter", "open"], ["/", "find"], ["s", "sets"], ["a", "ask AI"], ["?", "keys"]],
-  sets: [["↑↓", "move"], ["Enter", "open this set"], ["Esc", "back to the sheets"], ["s", "hide"]],
+  sets: [["↑↓", "move"], ["Enter", "open this set"], ["Space", "pick to compare"], ["Esc", "back to the sheets"], ["s", "hide"]],
+  compareSets: [["↑↓", "move"], ["Enter", "compare"], ["Space", "pick or unpick"], ["Esc", "clear picks"]],
+  compare: [["↑↓", "changes"], ["[ ]", "prev / next change"], ["o", "overlay"], ["l", "lock"], ["p", "pair the sheets shown"], ["z", "zoom to it"], ["Esc", "close compare"]],
   main: [["↑↓", "move"], ["Enter", "open"], ["←", "back"], ["u", "up"], ["z", "zoom to it"], ["a", "ask AI"], ["?", "keys"]],
   markup: [["Drag", "move"], ["Delete", "remove markup"], ["Enter  or  click", "edit text"], ["Esc", "deselect"], ["Tab", "back to lists"]],
   pdf: [["arrows", "pan"], ["+ −", "zoom"], ["f", "fit"], ["z", "zoom to selection"], ["Tab", "back to lists"], ["?", "keys"]],

@@ -25,6 +25,7 @@ Open a sheet, then a drawing, a layer, an item. What you pick is outlined on the
 | <kbd>←</kbd> | Back |
 | <kbd>/</kbd> | Find a sheet (<kbd>↓</kbd> goes into the matches, <kbd>Esc</kbd> shows all) |
 | <kbd>s</kbd> | Show or hide the other drawing sets |
+| <kbd>Space</kbd> | In the drawing sets: pick two to [compare](#compare-two-sets) |
 | <kbd>z</kbd> / <kbd>f</kbd> | Zoom to selection / fit page |
 | <kbd>a</kbd> | Ask the AI |
 | <kbd>M</kbd> / <kbd>m</kbd> | Mark up / list markups |
@@ -37,6 +38,18 @@ The mouse works too. Click a box on the PDF to open it. Click a [markup](markups
 An open note or table has a **Copy** button. A table copies as cells, so it pastes straight into Excel or Google Sheets.
 
 Links under **Links to other drawings** and **Related** jump to sections, details, and schedules. <kbd>←</kbd> brings you back.
+
+## Compare two sets
+
+Compare two versions of a set, such as two revisions. Show the **Drawing sets** (<kbd>s</kbd>), tick the box beside each of the two sets (or press <kbd>Space</kbd> on each), and press **Compare** (<kbd>Enter</kbd>). The first one you tick is **A**, the older one; **⇄** swaps them.
+
+Sheets are paired by number, then by title. The left panel lists what changed on each sheet, such as "Kitchen: dimensions 10'-0" × 11'-0" → 11'-6" × 11'-0"", followed by the sheets only one set has and the sheets with no changes. Pick a change to see both PDFs side by side at that spot.
+
+- **Locked together** moves both sides as one when you pan and zoom. Turn it off (<kbd>l</kbd>) to move each side on its own.
+- **Overlay** (<kbd>o</kbd>) draws one page over the other: red is only in A, blue is only in B, black is in both. It catches linework the data doesn't describe.
+- **Compare these two sheets** (<kbd>p</kbd>) treats the two sheets shown as versions of each other, for a sheet that was renumbered and renamed. Pick any sheet for each side from the menu above it.
+
+If the sets don't share any sheets, both open side by side so you can pick a sheet on each. <kbd>[</kbd> <kbd>]</kbd> step through the changes, and <kbd>Esc</kbd> closes the comparison. Changes come from the drawing data, so an item read a little differently in each set can show as a change.
 
 ## The PDF
 

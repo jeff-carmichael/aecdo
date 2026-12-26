@@ -7,6 +7,7 @@ import { PdfView, loadPdfjs } from "./pdf-view.js";
 import { ChatPanel } from "./chat.js";
 import { SHORTCUTS, HINTS, typing } from "./keys.js";
 import { Splitter } from "./split.js";
+import { CompareView } from "./compare.js";
 
 void loadPdfjs();
 
@@ -121,6 +122,22 @@ const chat = new ChatPanel($("chat-pane"), {
       (r) => toast(`Opening ${String(r.path).split(/[\\/]/).pop()}…`),
       (err) => toast(/** @type {Error} */ (err).message, "warn")
     ),
+});
+
+const compare = new CompareView({
+  api,
+  toast,
+  message,
+  onShow: (title, crumbs) => {
+    $("set-title").textContent = title;
+    $("crumbs").innerHTML = crumbs;
+    renderHints();
+  },
+  onClose: () => {
+    $("set-title").textContent = set?.title ?? "";
+    if (shown) renderCrumbs(shown);
+    setFocus(focus);
+  },
 });
 
 /** @param {number} pageIndex */
@@ -510,7 +527,7 @@ function cycleFocus(/** @type {number} */ dir) {
 }
 
 function renderHints() {
-  let hints = (pickingSet ? HINTS.sets : focus === "chat" && chat.typing ? HINTS.chatInput : focus === "pdf" && pdf.selectedMarkup ? HINTS.markup : HINTS[focus]) ?? [];
+  let hints = (compare.active ? HINTS.compare : pickingSet ? (picks.length === 2 ? HINTS.compareSets : HINTS.sets) : focus === "chat" && chat.typing ? HINTS.chatInput : focus === "pdf" && pdf.selectedMarkup ? HINTS.markup : HINTS[focus]) ?? [];
   if (focus === "sheets" && !pickingSet && find.value.trim()) hints = [...hints, ["Esc", "show all sheets"]];
   $("hints").innerHTML = hints.map(([k, v]) => `<span><kbd>${esc(k)}</kbd> ${esc(v)}</span>`).join("");
 }
@@ -581,6 +598,8 @@ let pickingSet = false;
 let setSelected = 0;
 /** Whether the list of sets is shown; folded, its heading names the open set. Kept while the app is open. */
 let setsOpen = false;
+/** Files of the sets picked to compare, A first. */
+/** @type {string[]} */ let picks = [];
 
 /** Lists the folder's drawing sets that have a PDF of the same name above the sheets, when there's more than one. */
 async function refreshSets() {
@@ -595,6 +614,7 @@ async function refreshSets() {
 }
 
 function drawSets() {
+  picks = picks.filter((f) => folderSets.some((s) => s.file === f));
   $("set-switcher").hidden = folderSets.length < 2;
   $("set-switcher").classList.toggle("open", setsOpen);
   $("sheets-pane").classList.toggle("picking-set", pickingSet);
@@ -603,10 +623,50 @@ function drawSets() {
   const list = $("set-list");
   list.hidden = !setsOpen;
   list.innerHTML = folderSets
-    .map((s, i) => `<li class="${s.open ? "open" : ""}${i === setSelected ? " selected" : ""}" data-i="${i}" title="${esc(s.open ? `${s.file} is open` : `Open ${s.file}`)}"><span class="name">${esc(s.name)}</span></li>`)
+    .map((s, i) => {
+      const p = picks.indexOf(s.file);
+      const box = `<span class="pick${p >= 0 ? " on" : ""}" role="checkbox" aria-checked="${p >= 0}" title="${p >= 0 ? "Picked to compare; click to unpick" : "Pick to compare (Space)"}">${p >= 0 ? "AB"[p] : ""}</span>`;
+      return `<li class="${s.open ? "open" : ""}${i === setSelected ? " selected" : ""}" data-i="${i}" title="${esc(s.open ? `${s.file} is open` : `Open ${s.file}`)}">${box}<span class="name">${esc(s.name)}</span></li>`;
+    })
     .join("");
   list.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
+  const bar = $("compare-bar");
+  bar.hidden = !setsOpen || picks.length === 0;
+  const name = (/** @type {string} */ f) => folderSets.find((s) => s.file === f)?.name ?? f;
+  $("compare-picked").innerHTML =
+    picks.length === 2
+      ? picks.map((f, i) => `<span title="${esc(f)}"><b class="side-${"ab"[i]}">${"AB"[i]}</b> ${esc(name(f))}</span>`).join("")
+      : `<span><b class="side-a">A</b> ${esc(name(picks[0] ?? ""))}</span><span class="dim">Pick one more set to compare</span>`;
+  /** @type {HTMLButtonElement} */ ($("compare-go")).disabled = picks.length !== 2;
+  $("compare-swap").hidden = picks.length !== 2;
 }
+
+/** Picks a set to compare, or unpicks it; the first picked is A, the older one. Picking a third drops the oldest pick. */
+function togglePick(/** @type {number} */ i) {
+  const file = folderSets[i]?.file;
+  if (!file) return;
+  picks = picks.includes(file) ? picks.filter((f) => f !== file) : [...picks, file].slice(-2);
+  drawSets();
+  renderHints();
+}
+
+async function startCompare() {
+  if (picks.length !== 2) return message("Pick two drawing sets to compare: Space or the box beside each.");
+  stopPickingSet();
+  try {
+    await compare.start(picks[0], picks[1]);
+    if (!$("chat-pane").hidden) toggleChat();
+    renderHints();
+  } catch (err) {
+    toast(/** @type {Error} */ (err).message, "warn");
+  }
+}
+
+$("compare-go").addEventListener("click", () => void startCompare());
+$("compare-swap").addEventListener("click", () => {
+  picks.reverse();
+  drawSets();
+});
 
 /** Shows or folds the list of sets; showing it from the keyboard puts the arrows in it. */
 function toggleSets(pick = false) {
@@ -620,8 +680,11 @@ function toggleSets(pick = false) {
 $("sets-toggle").addEventListener("click", () => toggleSets());
 
 $("set-list").addEventListener("click", (e) => {
-  const li = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest("li[data-i]"));
-  if (li) void switchSet(Number(li.dataset.i));
+  const target = /** @type {HTMLElement} */ (e.target);
+  const li = /** @type {HTMLElement | null} */ (target.closest("li[data-i]"));
+  if (!li) return;
+  if (target.closest(".pick")) return togglePick(Number(li.dataset.i));
+  void switchSet(Number(li.dataset.i));
 });
 
 /** Moves the arrows into the list of sets, starting at the open one. */
@@ -673,12 +736,27 @@ function setKey(k) {
       setSelected = k === "Home" ? 0 : folderSets.length - 1;
       drawSets();
       return true;
+    case " ":
+    case "x":
+      togglePick(setSelected);
+      return true;
     case "Enter":
+      if (picks.length === 2) void startCompare();
+      else void switchSet(setSelected);
+      return true;
     case "ArrowRight":
     case "l":
       void switchSet(setSelected);
       return true;
     case "Escape":
+      if (picks.length) {
+        picks = [];
+        drawSets();
+        renderHints();
+        return true;
+      }
+      stopPickingSet();
+      return true;
     case "ArrowLeft":
     case "h":
     case "Backspace":
@@ -1876,6 +1954,16 @@ function onKey(e) {
   if ((e.ctrlKey || e.metaKey) && (e.key === "q" || e.key === "Q")) {
     e.preventDefault();
     return void quit();
+  }
+  if (compare.active) {
+    if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (compare.key(e)) return e.preventDefault();
+    const other = { "?": helpModal, ",": () => void settingsModal(), q: () => void quit() }[e.key];
+    if (other) {
+      e.preventDefault();
+      other();
+    }
+    return;
   }
   if ((e.ctrlKey || e.metaKey) && (e.key === "t" || e.key === "T")) {
     e.preventDefault();

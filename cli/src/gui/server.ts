@@ -8,6 +8,7 @@ import { MARKUP_KINDS, type MarkupKind } from "../lib/markup.js";
 import { ASSISTANTS, ROUTE_ORDER, type AssistantName, type CustomApi, type RouteId } from "../lib/llm.js";
 import { PANES, THEMES, paneWidths, type GuiApp, type PaneWidths, type Theme } from "./app.js";
 import type { GuiSession } from "./session.js";
+import type { GuiCompare } from "./compare.js";
 import type { BBox } from "../lib/pdf-page.js";
 
 export interface GuiServer {
@@ -115,6 +116,11 @@ function session(app: GuiApp): GuiSession {
   return app.session;
 }
 
+function comparing(app: GuiApp): GuiCompare {
+  if (!app.comparing) throw new HttpError(409, "No drawing sets are being compared");
+  return app.comparing;
+}
+
 function bbox(value: unknown): BBox | undefined {
   if (value === undefined || value === null) return undefined;
   if (Array.isArray(value) && value.length === 4 && value.every((n) => typeof n === "number" && Number.isFinite(n))) return value as BBox;
@@ -168,6 +174,25 @@ function routes(app: GuiApp): Record<string, Handler> {
     "POST /api/folder/pick": async () => {
       const r = await app.pickFolder();
       return typeof r === "string" ? { [r]: true } : { home: r };
+    },
+    "POST /api/compare": async (b) => {
+      try {
+        return await app.compare(str(b, "a"), str(b, "b"));
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+    },
+    "POST /api/compare/pair": (b) => {
+      try {
+        return comparing(app).pair(str(b, "a"), str(b, "b"));
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        throw new HttpError(400, (err as Error).message);
+      }
+    },
+    "POST /api/compare/close": () => {
+      app.comparing = undefined;
+      return { ok: true };
     },
     "GET /api/state": () => session(app).state(),
     "POST /api/cmd": (b) => {
@@ -377,6 +402,12 @@ export async function startGuiServer(app: GuiApp, opts: { token?: string; port?:
       }
       if (path === "/pdf" && method === "GET") {
         const file = app.session?.pdfFile();
+        if (!file) throw new HttpError(404, "No PDF for this set");
+        return sendFile(req, res, file, "application/pdf", "no-cache");
+      }
+      const side = /^\/compare\/([ab])\.pdf$/.exec(path);
+      if (side && method === "GET") {
+        const file = app.comparing?.pdfFile(side[1] as "a" | "b");
         if (!file) throw new HttpError(404, "No PDF for this set");
         return sendFile(req, res, file, "application/pdf", "no-cache");
       }

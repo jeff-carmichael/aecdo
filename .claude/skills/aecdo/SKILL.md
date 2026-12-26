@@ -160,13 +160,22 @@ aecdo page examples/sample-drawing-package-1and2family.jsonld 0 --format json
 
 Prints everything on a sheet — drawings, layers, items with their data and references, tables, notes, and images — selected by sheet number (e.g. `A101`) or page index (e.g. `0`). With `--format json`, emits the raw sheet object. Exits non-zero if no sheet matches.
 
+### Compare two versions of a set
+
+```bash
+aecdo compare rev1.jsonld rev2.jsonld
+aecdo compare rev1.jsonld rev2.jsonld --format json
+```
+
+Pairs the sheets by sheet number, then by title (for renumbered sheets), and lists what changed on each pair: items added, removed, changed (field by field, `before` → `after`), or moved (with the distance when the drawing's scale is known); table rows keyed by their first cell (a door mark, a room number); and reworded notes. Then the sheets only in the first or second set, and the sheets with no changes. JSON has `pairs` (`a`, `b`, `by`, `changes`, each change with `kind`, `what`, `where`, `fields`, `moved`, and the `@id`/`bbox` on each side), `onlyA`, and `onlyB`. Changes come from the extracted data, so an item read slightly differently in each set can show up as a change.
+
 ### The app (people only)
 
 ```bash
 aecdo gui examples/sample-drawing-package-1and2family.jsonld
 ```
 
-`aecdo gui [file]` (also bare `aecdo` in a terminal) opens a desktop window for people: the sheet list, what's open, and the PDF page with the selection outlined in red, AI chats (`@claude`, `@chatgpt`, `@gemini`, `@grok`, `@deepseek`, `@kimi`, set up in the app's Settings, `,`), and PDF markups. It waits until the window is closed, so **agents should never run `gui`**, nor bare `aecdo` in a terminal. Without a TTY, bare `aecdo` prints the help.
+`aecdo gui [file]` (also bare `aecdo` in a terminal) opens a desktop window for people: the sheet list, what's open, and the PDF page with the selection outlined in red, AI chats (`@claude`, `@chatgpt`, `@gemini`, `@grok`, `@deepseek`, `@kimi`, set up in the app's Settings, `,`), PDF markups, and comparing two sets side by side. It waits until the window is closed, so **agents should never run `gui`**, nor bare `aecdo` in a terminal. Without a TTY, bare `aecdo` prints the help.
 
 `examples/sample-drawing-package-1and2family.jsonld` comes with its source PDF (a 7-page house permit set from the City of Vancouver), so it's a good file to try commands on.
 

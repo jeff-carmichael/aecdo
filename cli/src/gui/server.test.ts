@@ -383,3 +383,36 @@ test("past chats are listed per set and reopen by id", async () => {
     await server.close();
   }
 });
+
+test("compares two sets, serves both PDFs, and pairs sheets by hand", async () => {
+  const { server, url, dir } = await start();
+  try {
+    const set = JSON.parse(readFileSync(join(dir, "sample-drawing-package-1and2family.jsonld"), "utf-8")) as { sheets: { sheetNumber: string; title: string }[] };
+    set.sheets[1].title = "Floor Plans, Revised";
+    set.sheets[2].sheetNumber = "FSR-1";
+    set.sheets[2].title = "Floor Space Ratio";
+    writeFileSync(join(dir, "rev2.jsonld"), JSON.stringify(set));
+    copyFileSync(join(dir, "sample-drawing-package-1and2family.pdf"), join(dir, "rev2.pdf"));
+
+    type Info = { a: { name: string; pdf: boolean }; b: { name: string }; pairs: { a: { sheetNumber: string }; b: { sheetNumber: string }; by: string; changes: { what: string }[] }[]; onlyA: { sheetNumber: string }[]; onlyB: { sheetNumber: string }[] };
+    const r = await json<Info>(`${url}api/compare`, { a: "sample-drawing-package-1and2family.jsonld", b: "rev2.jsonld" });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.b.name, "rev2");
+    assert.equal(r.data.a.pdf, true);
+    assert.deepEqual(r.data.pairs.find((p) => p.a.sheetNumber === "2")?.changes.map((c) => c.what), ["Sheet title"]);
+    assert.deepEqual(r.data.onlyA.map((s) => s.sheetNumber), ["FSR"]);
+    assert.deepEqual(r.data.onlyB.map((s) => s.sheetNumber), ["FSR-1"]);
+    assert.match(new TextDecoder().decode(await (await fetch(`${url}compare/b.pdf`, { headers: { range: "bytes=0-4" } })).arrayBuffer()), /^%PDF-/);
+
+    const paired = await json<Info>(`${url}api/compare/pair`, { a: "FSR", b: "FSR-1" });
+    assert.equal(paired.data.pairs[0].by, "hand");
+    assert.deepEqual(paired.data.onlyA, []);
+    assert.equal((await json(`${url}api/compare/pair`, { a: "FSR", b: "nope" })).status, 400);
+    assert.equal((await json(`${url}api/compare`, { a: "rev2.jsonld", b: "rev2.jsonld" })).status, 400);
+
+    await json(`${url}api/compare/close`, {});
+    assert.equal((await fetch(`${url}compare/a.pdf`)).status, 404);
+  } finally {
+    await server.close();
+  }
+});

@@ -31,9 +31,10 @@ export function loadPdfjs() {
 export class PdfView {
   /**
    * @param {HTMLElement} stage
-   * @param {{ onBoxClick?: (box: Box) => void, onMarkupClick?: (markup: PdfMarkup | undefined) => void, onMarkupMove?: (markup: PdfMarkup, move: MarkupMove) => void, onRect?: (bbox: BBox, pageIndex: number) => void, onStatus?: (text: string) => void, onZoom?: (scale: number) => void }} hooks
+   * @param {{ onBoxClick?: (box: Box) => void, onMarkupClick?: (markup: PdfMarkup | undefined) => void, onMarkupMove?: (markup: PdfMarkup, move: MarkupMove) => void, onRect?: (bbox: BBox, pageIndex: number) => void, onStatus?: (text: string) => void, onZoom?: (scale: number) => void, onView?: (view: View) => void }} hooks
    *   `onMarkupClick` gets the markup clicked, or undefined for a click off every markup while one is selected;
-   *   `onMarkupMove` gets the selected markup dragged somewhere else, or a callout's arrow tip dragged
+   *   `onMarkupMove` gets the selected markup dragged somewhere else, or a callout's arrow tip dragged;
+   *   `onView` hears every pan and zoom, so another view can follow it
    */
   constructor(stage, hooks = {}) {
     this.stage = stage;
@@ -64,6 +65,8 @@ export class PdfView {
     /** @type {{ name: string, by?: [number, number], tip?: [number, number] } | undefined} where the selected markup is being dragged to */
     this.moving = undefined;
     this.renderToken = 0;
+    /** @type {View | undefined} the view last told to `onView` */
+    this.emitted = undefined;
     /** @type {any} */
     this.baseTask = undefined;
     /** @type {any} */
@@ -107,9 +110,6 @@ export class PdfView {
   async open(url, key) {
     if (this.docKey === key && this.doc) return;
     const pdfjs = await loadPdfjs();
-    const old = this.loading;
-    this.docKey = key;
-    this.cache.clear();
     const root = new URL("../pdfjs/", import.meta.url).href;
     const task = pdfjs.getDocument({
       url,
@@ -123,17 +123,45 @@ export class PdfView {
       isEvalSupported: false,
       enableXfa: false,
     });
+    await this.useDoc(task.promise, key, task);
+  }
+
+  /**
+   * Shows a document: one PDF.js opened, or anything with `numPages` and `getPage(n)` whose pages
+   * can `getViewport` and `render` like PDF.js pages (the compare overlay draws two pages as one).
+   * @param {Promise<any>} doc
+   * @param {string} key changes when the document changes
+   * @param {any} [task] PDF.js loading task, destroyed when another document replaces it
+   */
+  async useDoc(doc, key, task) {
+    if (this.docKey === key && this.doc) return;
+    const old = this.loading;
+    this.docKey = key;
+    this.cache.clear();
     this.loading = task;
-    this.doc = await task.promise;
-    void old?.destroy();
+    this.doc = await doc;
+    if (old !== task) void old?.destroy();
     // Same page in the new file (e.g. after adding a markup): stay where the view was.
     const index = this.pageIndex;
     const view = this.view;
     this.pageIndex = -1;
-    if (index >= 0) {
+    if (index >= 0 && index < this.doc.numPages) {
       await this.show(index, "fit");
       this.applyView(view, false);
     }
+  }
+
+  /** Lets go of the document, e.g. when the compare view closes. */
+  clear() {
+    this.cancelDetail();
+    this.baseTask?.cancel();
+    void this.loading?.destroy();
+    this.loading = undefined;
+    this.doc = undefined;
+    this.docKey = "";
+    this.cache.clear();
+    this.pageIndex = -1;
+    this.page.hidden = true;
   }
 
   get pageCount() {
@@ -313,7 +341,8 @@ export class PdfView {
     this.anim = requestAnimationFrame(stepper);
   }
 
-  paint() {
+  /** @param {boolean} [follow] false when the pane resized: the view only kept its center, so `onView` doesn't hear it */
+  paint(follow = true) {
     const { s, tx, ty } = this.view;
     this.page.style.transform = this.over.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
     const d = this.detailView;
@@ -322,6 +351,12 @@ export class PdfView {
       this.detail.style.transform = `translate(${tx - d.tx * k}px, ${ty - d.ty * k}px) scale(${k})`;
     }
     this.hooks.onZoom?.(s);
+    // Only real moves: a sharp re-render repaints the same view, which mustn't stop a view that follows this one.
+    const e = this.emitted;
+    if (!e || e.s !== s || e.tx !== tx || e.ty !== ty) {
+      this.emitted = { s, tx, ty };
+      if (follow) this.hooks.onView?.(this.emitted);
+    }
     this.placeEditor();
     this.scheduleDetail();
   }
@@ -366,7 +401,7 @@ export class PdfView {
       // Keep the same page point in the middle of the pane.
       const v = this.view;
       this.view = { s: v.s, tx: v.tx + (now.w - prev.w) / 2, ty: v.ty + (now.h - prev.h) / 2 };
-      this.paint();
+      this.paint(false);
     }
     const entry = this.cache.get(this.pageIndex);
     if (entry && entry.scale < this.baseScale() * 0.8) void this.renderBase(entry, this.renderToken);

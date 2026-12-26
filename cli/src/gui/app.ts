@@ -17,6 +17,7 @@ import { appVersion, isStandalone } from "../lib/version.js";
 import { NOTE_EXTENSIONS, resolveInCwd } from "../lib/assistant.js";
 import { SPREADSHEET_EXTENSIONS } from "../lib/spreadsheet.js";
 import type { AuthInteraction, AuthPrompt } from "@earendil-works/pi-ai";
+import { GuiCompare, type CompareInfo } from "./compare.js";
 import { GuiSession, type BootInfo, type GuiEvent, type GuiSessionOptions } from "./session.js";
 import type { DrawingSet } from "../types.js";
 
@@ -122,6 +123,8 @@ export async function loadDrawingSet(path: string): Promise<DrawingSet> {
 /** The app's state across the sets it opens: the open session, the event stream, questions waiting for an answer. */
 export class GuiApp {
   session?: GuiSession;
+  /** Two sets being compared, shown over the open set until closed. */
+  comparing?: GuiCompare;
   /** Set once a page has connected to the event stream. */
   everConnected = false;
   private clients = new Set<(event: GuiEvent) => void>();
@@ -311,6 +314,19 @@ export class GuiApp {
     await this.remember({ file: full, folder: this.cwd });
     void this.checkValid(data, full);
     return this.session.boot();
+  }
+
+  /** Compares two drawing sets in the current folder (or anywhere, by path): A the older, B the newer. */
+  async compare(a: string, b: string): Promise<CompareInfo> {
+    const [pa, pb] = [this.fullPath(a), this.fullPath(b)];
+    if (pa === pb) throw new Error("Pick two different drawing sets to compare.");
+    const load = async (path: string) => {
+      const data = this.session?.filePath === path ? this.session.data : await loadDrawingSet(path);
+      if (!Array.isArray(data.sheets)) throw new Error(`${basename(path)} has no sheets to compare.`);
+      return { data, path };
+    };
+    this.comparing = new GuiCompare(await load(pa), await load(pb));
+    return this.comparing.info();
   }
 
   private async checkValid(data: DrawingSet, path: string): Promise<void> {
