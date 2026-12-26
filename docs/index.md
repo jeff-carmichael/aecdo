@@ -26,13 +26,13 @@ Mac or Linux:
 curl -sSL https://raw.githubusercontent.com/jeff-carmichael/aecdo/main/install.sh | sh
 ```
 
-Say yes to the example set.
+Say yes to the example sets.
 </li>
 <li markdown="1">
 **Open aecdo** from the Start menu, Applications, or your app menu.
 </li>
 <li markdown="1">
-**Open the example.** Choose **Open another folder…**, pick `aecdo-examples`, then the sample set.
+**Open the example.** Choose **Open another folder…**, pick `aecdo-examples`, then the sample set (not the rev2 one).
 </li>
 <li markdown="1">
 **Look around.** Arrow keys and <kbd>Enter</kbd> open sheets, drawings, and items. <kbd>←</kbd> goes back. <kbd>?</kbd> lists every key.

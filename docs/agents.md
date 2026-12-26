@@ -48,7 +48,7 @@ aecdo compare rev1.jsonld rev2.jsonld --format json
 |---------|--------------|
 | `aecdo gui [file]` | Opens the app (`--pdf <file>`, `--browser`) |
 | `aecdo configure` | Opens the app at Settings |
-| `aecdo examples [folder]` | Downloads the example set |
+| `aecdo examples [folder]` | Downloads the example sets (a house and a revision of it, to compare) |
 | `aecdo shortcut` | Adds the app icon |
 | `aecdo update` | Updates to the latest release |
 | `aecdo completion bash\|zsh\|fish` | Prints a tab-completion script |
@@ -72,7 +72,7 @@ Set before running the installer, e.g. `… | AECDO_EXAMPLES=0 sh`:
 | `AECDO_VERSION` | Install a specific release, e.g. `v0.6.4` |
 | `AECDO_INSTALL_DIR` | Install somewhere else, e.g. `$HOME/.local/bin` |
 | `AECDO_EXAMPLES` | `1` gets the examples without asking, `0` skips them |
-| `AECDO_EXAMPLES_DIR` | Where to put the example set |
+| `AECDO_EXAMPLES_DIR` | Where to put the example sets |
 | `AECDO_SHORTCUT` | `0` skips adding the app icon |
 
 ### Build from source

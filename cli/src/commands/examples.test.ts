@@ -31,6 +31,7 @@ test("examples downloads every file from the release tag", async () => {
   }
   assert.ok(seen.every((u) => u.includes("/v1.2.3/examples/")));
   assert.ok(lines.some((l) => l.includes("aecdo gui sample-drawing-package-1and2family.jsonld")));
+  assert.ok(lines.some((l) => l.includes("aecdo compare sample-drawing-package-1and2family.jsonld sample-drawing-package-1and2family-rev2.jsonld")));
 });
 
 test("examples falls back to main when the tag doesn't exist", async () => {
