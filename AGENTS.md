@@ -50,7 +50,8 @@ You should work to keep the codebase clean at all times. Merge repeated code and
 - `cli/bin/standalone.ts`, `cli/bin/embed-assets.ts` — Bun entry for standalone binaries (embeds schema + version)
 - `install.sh` — end-user installer for the standalone binary (`curl … | sh`)
 - `install.ps1` — Windows installer (`irm … | iex`): installs to `%LOCALAPPDATA%\Programs\aecdo`, adds it to the user PATH; downloads via PowerShell so SmartScreen doesn't block the unsigned exe
-- `.github/workflows/consistency.yml` — PR checks (build + test, lint, diagram, changelog)
+- `.github/workflows/consistency.yml` — PR checks (build + test with `npm audit signatures`, lint, diagram, changelog, dependency review)
+- `.github/dependabot.yml` — weekly npm and Actions update PRs, held 7 days after a release (security fixes aren't held); `SECURITY.md` — private vulnerability reports
 - `.github/workflows/release.yml` — builds and publishes binaries when a `v*` tag is pushed; Windows builds on `windows-latest` (Bun's `--windows-icon` etc. only work there); a manual run builds without publishing
 - `eslint.config.js` — ESLint flat config
 
@@ -113,6 +114,7 @@ API credentials are stored at `~/.aecdo/config.json` (0o600 permissions). Tokens
 - No comments unless explaining a non-obvious "why"
 - Minimal dependencies (ajv for validation, native fetch for API calls, pi-ai/pi-agent-core for the AI assistant, pdf-lib for markups, pdfjs-dist for the app, @modelcontextprotocol/client for MCP connectors; webview-bun is a devDependency, bundled only into the standalone binary)
 - Lint with `npm run lint` (ESLint flat config in `eslint.config.js`, `typescript-eslint` type-checked rules, plus a type check of `cli/gui/`); CI enforces it
+- Install with `npm ci --ignore-scripts`; workflows pin actions to full commit SHAs with a `# vX.Y.Z` comment, use `permissions: contents: read` unless a job needs more, and check out with `persist-credentials: false` (see Dependencies in CONTRIBUTING.md)
 - Use Node.js built-in test runner (`node --test`); tests live next to source as `cli/src/**/*.test.ts` and run via `npm test`
 
 ## Workflow for changes

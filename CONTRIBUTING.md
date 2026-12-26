@@ -11,7 +11,7 @@ Thank you for your interest in contributing to the AEC Drawing Ontology. This gu
 ```bash
 git clone https://github.com/<your-username>/aecdo.git
 cd aecdo
-npm install
+npm ci --ignore-scripts   # exact locked versions; packages' install scripts don't run
 npm run setup          # enable the pre-commit hook (regenerates the diagram, checks CHANGELOG)
 git checkout -b your-feature-branch
 ```
@@ -26,6 +26,9 @@ CI runs these checks on every pull request. Run them locally first:
 | ESLint | No lint errors in `cli/`, and `cli/gui/` type-checks | `npm run lint` |
 | diagram.mmd is up to date | the current schema's `diagram.mmd` matches the schema | `npm run diagram:check` (fix with `npm run diagram`) |
 | CHANGELOG updated | Any change under `ontology/` or `cli/src/` also updates `CHANGELOG.md` | add an entry under `[Unreleased]` |
+| Dependency review | The PR adds no package with a known vulnerability (moderate or worse) or a copyleft license | runs on GitHub only |
+
+The build job also runs `npm audit signatures`, which fails if an installed package doesn't match the npm registry's signature.
 
 Fill in the PR template checklist when you open the PR.
 
@@ -66,7 +69,7 @@ Pre-1.0, minor versions may include breaking changes (per semver convention), bu
 
 4. **Validate your changes:**
    ```bash
-   npm install && npm test
+   npm ci --ignore-scripts && npm test
    npx aecdo validate test/fixtures/sample-drawing-set.jsonld
    ```
 
@@ -136,7 +139,7 @@ npm test
 ### Setup
 
 ```bash
-npm install
+npm ci --ignore-scripts
 npm run build
 ```
 
@@ -209,7 +212,17 @@ The two are versioned independently:
 
 When a release includes a new schema version, bump the package version at least as much (a new schema minor version means at least a new package minor version), and say which schema version the CLI validates against in the CHANGELOG.
 
+## Dependencies
+
+Fewer dependencies means fewer packages that can be taken over, so add one only when it saves real work, and prefer packages with few dependencies of their own.
+
+- **Dependabot** (`.github/dependabot.yml`) opens update PRs on Mondays for npm packages and GitHub Actions. A version must be out for 7 days first, since most malicious or broken releases are caught and pulled within that time. Security fixes come right away; read those diffs a little more closely. Nothing merges on its own.
+- **Installs** use `npm ci --ignore-scripts`: exact versions from `package-lock.json`, and no package's install script runs (a common way for an attack to get in). Commit `package-lock.json` changes with the `package.json` change that caused them, and look over lockfile diffs for packages you didn't expect.
+- **GitHub Actions** are pinned to full commit SHAs with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`), because a tag can be moved to other code. Dependabot updates both. Workflows get a read-only token unless a job needs more (only the release job writes), and checkouts don't keep the token in `.git/config`.
+
 ## Reporting Issues
+
+- **Security problems**: report privately, see [SECURITY.md](SECURITY.md)
 
 - **Schema issues**: Use the "Schema Change" or "Bug Report" issue template
 - **CLI bugs**: Use the "Bug Report" template
