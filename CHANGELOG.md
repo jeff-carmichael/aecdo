@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### CLI
 - The app's markups can be changed with the mouse and keyboard: click a markup on the PDF to select it, then press <kbd>Delete</kbd> or <kbd>Backspace</kbd> to remove it, or click it again (or press <kbd>Enter</kbd>) to change its text in a box over the PDF. A cloud is picked by its outline, so what's inside it can still be clicked. Each change saves right away to the set's copy and shows in its history, so undo and "Go back to here" work on it. An edited callout's text box is redrawn around the new text, its corner and arrow where they were. The AI can reword markups too, with a new `edit_markup` tool.
+- Markups can be moved in the app: drag a selected markup to move it. Dragging a callout's text box leaves its arrow pointing at the same spot, and the round handle on the arrow's tip points it somewhere else. Like other changes, a move saves right away as a step in the set's history, so undo and "Go back to here" put it back. A plain drag elsewhere still pans the page.
 
 ## [0.7.0] - 2026-11-19
 

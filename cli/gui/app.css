@@ -791,7 +791,28 @@ body.resizing #pdf-stage {
   stroke-width: 2px;
   stroke-dasharray: 6 3;
   fill: color-mix(in srgb, var(--box) 6%, transparent);
-  cursor: text;
+  cursor: move;
+}
+
+.pdf-overlay .markup-ghost {
+  stroke: var(--box);
+  stroke-width: 2px;
+  stroke-dasharray: 6 3;
+  fill: color-mix(in srgb, var(--box) 14%, transparent);
+  pointer-events: none;
+}
+
+.pdf-overlay .markup-tip {
+  fill: var(--bg, #fff);
+  stroke: var(--box);
+  stroke-width: 2px;
+  pointer-events: all;
+  cursor: crosshair;
+}
+
+#pdf-stage.moving-markup,
+#pdf-stage.moving-markup .markup {
+  cursor: move;
 }
 
 .markup-editor {

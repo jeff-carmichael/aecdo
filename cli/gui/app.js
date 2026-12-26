@@ -52,6 +52,15 @@ const pdf = new PdfView($("pdf-stage"), {
     if (m && m.name === pdf.selectedMarkup) return editSelectedMarkup();
     selectMarkup(m?.name);
   },
+  onMarkupMove: (m, move) => {
+    api("api/markups", { action: "move", markup: m.name, ...move }).then(
+      (r) => toast(`${r.message}. Press m to undo.`),
+      (err) => {
+        toast(/** @type {Error} */ (err).message, "warn");
+        void refreshMarkups();
+      }
+    );
+  },
   onRect: (bbox, pageIndex) => {
     const sheet = set?.sheets.find((/** @type {any} */ s) => s.p === pageIndex);
     if (sheet) markupDialog({ bbox, sheet: sheet.n, label: `the area you drew on ${sheet.n}` });
@@ -714,7 +723,7 @@ function toggleChat() {
 /**
  * @typedef {{ slug: string, name: string, file: string, exists: boolean, current: boolean }} MarkupSet
  * @typedef {{ step: number, text: string, time?: string, current: boolean }} HistoryEntry
- * @typedef {{ file?: string, set?: string, sets: MarkupSet[], original?: boolean, suggested: string[], markups: { name: string, kind: string, text: string, describe: string, sheetNumber: string, pageIndex: number, bbox?: [number, number, number, number] }[], history: HistoryEntry[], historyNote?: string, error?: string }} MarkupsInfo
+ * @typedef {{ file?: string, set?: string, sets: MarkupSet[], original?: boolean, suggested: string[], markups: { name: string, kind: string, text: string, describe: string, sheetNumber: string, pageIndex: number, bbox?: [number, number, number, number], tip?: [number, number] }[], history: HistoryEntry[], historyNote?: string, error?: string }} MarkupsInfo
  */
 
 /** @type {MarkupsInfo} */

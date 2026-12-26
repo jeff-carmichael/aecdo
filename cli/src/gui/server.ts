@@ -192,7 +192,8 @@ function routes(app: GuiApp): Record<string, Handler> {
       const num = (k: string) => (typeof b[k] === "number" ? b[k] : undefined);
       try {
         const opt = (k: string) => (typeof b[k] === "string" ? { [k]: b[k] } : {});
-        const opts = { index: num("index"), step: num("step"), ...opt("name"), ...opt("markup"), ...opt("text") };
+        const point = (k: string) => (Array.isArray(b[k]) && b[k].length === 2 && b[k].every((v: unknown) => typeof v === "number" && Number.isFinite(v)) ? { [k]: b[k] as [number, number] } : {});
+        const opts = { index: num("index"), step: num("step"), ...opt("name"), ...opt("markup"), ...opt("text"), ...point("by"), ...point("tip") };
         return { message: await session(app).markupsAction(str(b, "action"), opts) };
       } catch (err) {
         if (err instanceof HttpError) throw err;

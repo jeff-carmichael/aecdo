@@ -37,6 +37,8 @@ export interface SavedMarkup {
   name: string;
   /** Where it is on the page as displayed, like bbox: the cloud, the callout's text box, or the note's icon. */
   bbox?: BBox;
+  /** Where a callout's arrow points, on the page as displayed. */
+  tip?: [number, number];
   itemId?: string;
   set?: string;
 }
@@ -530,7 +532,7 @@ export function incrementalUpdate(
 
 /** What one change did, written as a PDF comment at the start of its incremental update. */
 export interface RevisionNote {
-  op: "add" | "edit" | "delete" | "restore" | "rename";
+  op: "add" | "edit" | "move" | "delete" | "restore" | "rename";
   /** The set's name after the change. */
   set: string;
   text: string;
@@ -802,7 +804,8 @@ export async function listSavedMarkups(pdfPath: string): Promise<SavedMarkup[]> 
       const kind = subtype instanceof lib.PDFName ? KIND_BY_SUBTYPE[subtype.decodeText()] : undefined;
       const set = annotText(lib, dict, SET_KEY);
       const bbox = markupBox(lib, page, dict);
-      out.push({ pageIndex, kind: kind ?? "other", text: annotText(lib, dict, "Contents") ?? "", name, itemId: annotText(lib, dict, ITEM_KEY), ...(set ? { set } : {}), ...(bbox ? { bbox } : {}) });
+      const tip = kind === "callout" ? calloutTip(lib, page, dict) : undefined;
+      out.push({ pageIndex, kind: kind ?? "other", text: annotText(lib, dict, "Contents") ?? "", name, itemId: annotText(lib, dict, ITEM_KEY), ...(set ? { set } : {}), ...(bbox ? { bbox } : {}), ...(tip ? { tip } : {}) });
     }
   });
   return out;
@@ -832,6 +835,14 @@ function markupBox(lib: PdfLib, page: PDFPage, dict: PDFDict): BBox | undefined 
   return userRectToBBox(rect, g.crop, g.rotation).map((v) => Math.round(v * 10) / 10) as BBox;
 }
 
+/** Where a callout's leader starts (its arrow tip), on the page as displayed. */
+function calloutTip(lib: PdfLib, page: PDFPage, dict: PDFDict): [number, number] | undefined {
+  const cl = numbers(lib, dict, "CL", 2);
+  if (!cl) return undefined;
+  const g = geometry(page);
+  return userToDisplay(cl[0], cl[1], g.crop, g.rotation).map((v) => Math.round(v * 10) / 10) as [number, number];
+}
+
 /** The annotation named `name` and where it sits in its page's /Annots. */
 function findMarkup(lib: PdfLib, doc: PDFDocument, name: string) {
   for (const [pageIndex, page] of doc.getPages().entries()) {
@@ -842,12 +853,20 @@ function findMarkup(lib: PdfLib, doc: PDFDocument, name: string) {
   return undefined;
 }
 
+/** What to change about a markup: its text, where it sits (moved `by` [dx, dy] in points on the page as displayed, y down), or where a callout's arrow points. */
+export interface MarkupChange {
+  text?: string;
+  by?: [number, number];
+  tip?: [number, number];
+}
+
 /**
- * Changes the text of aecdo's markup `name`, as an incremental update. The edited markup is a new
- * object in the page's list, so going back in the history brings back the old text. A callout's text
- * box is drawn again around the new text, its top-left corner and arrow tip where they were.
+ * Changes aecdo's markup `name`, as an incremental update. The changed markup is a new object in the
+ * page's list, so going back in the history brings back the old one. A callout is drawn again: around
+ * its new text, at its new place, and pointing at its new tip; what isn't changed stays where it was,
+ * so moving the text box leaves the arrow pointing at the same spot. A move is kept on the page.
  */
-export async function editSavedMarkup(pdfPath: string, name: string, text: string, note?: RevisionNote, now = new Date()): Promise<SaveRecord> {
+export async function changeSavedMarkup(pdfPath: string, name: string, change: MarkupChange, note?: RevisionNote, now = new Date()): Promise<SaveRecord> {
   const base = await readFile(pdfPath);
   const { bytes, rewritten } = await update(
     pdfPath,
@@ -858,33 +877,36 @@ export async function editSavedMarkup(pdfPath: string, name: string, text: strin
       const { page, entries, index, dict } = found;
       const subtype = dict.lookup(lib.PDFName.of("Subtype"));
       const kind = subtype instanceof lib.PDFName ? KIND_BY_SUBTYPE[subtype.decodeText()] : undefined;
+      const g = geometry(page);
+      const inner = innerRect(lib, dict);
+      if (!inner && (kind === "callout" || change.by)) throw new Error("That markup has no position in the file.");
+      const box = inner ? userRectToBBox(inner, g.crop, g.rotation) : undefined;
+      const [dx, dy] = change.by && box ? [clamp(change.by[0], -box[0], g.width - box[2]), clamp(change.by[1], -box[1], g.height - box[3])] : [0, 0];
       let next: PDFDict;
-      if (kind === "callout") {
-        const g = geometry(page);
-        const inner = innerRect(lib, dict);
-        if (!inner) throw new Error("That callout has no position in the file.");
-        const box = userRectToBBox(inner, g.crop, g.rotation);
+      if (kind === "callout" && box) {
         const cl = numbers(lib, dict, "CL", 2);
-        const tip = cl ? userToDisplay(cl[0], cl[1], g.crop, g.rotation) : undefined;
+        const tip = change.tip ? ([clamp(change.tip[0], 0, g.width), clamp(change.tip[1], 0, g.height)] as const) : cl ? userToDisplay(cl[0], cl[1], g.crop, g.rotation) : undefined;
         const set = annotText(lib, dict, SET_KEY);
         const itemId = annotText(lib, dict, ITEM_KEY);
         const font = await doc.embedFont(lib.StandardFonts.Helvetica);
         await font.embed();
+        const moved: BBox = [box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy];
         const markup: Markup = {
           id: name,
           kind,
           pageIndex: found.pageIndex,
           sheetNumber: "",
-          bbox: tip ? [tip[0], tip[1], tip[0], tip[1]] : box,
-          text,
-          at: [box[0], box[1]],
+          bbox: tip ? [tip[0], tip[1], tip[0], tip[1]] : moved,
+          text: change.text ?? annotText(lib, dict, "Contents") ?? "",
+          at: [moved[0], moved[1]],
           ...(set ? { set } : {}),
           ...(itemId ? { itemId } : {}),
         };
         next = markupAnnotation(lib, doc, page, markup, font, now, dict.get(lib.PDFName.of("CreationDate")));
       } else {
         next = dict.clone(doc.context);
-        next.set(lib.PDFName.of("Contents"), lib.PDFHexString.fromText(text));
+        if (change.text !== undefined) next.set(lib.PDFName.of("Contents"), lib.PDFHexString.fromText(change.text));
+        if (dx || dy) shiftAnnotation(lib, doc, next, g, dx, dy);
         next.set(lib.PDFName.of("M"), lib.PDFString.fromDate(now));
       }
       const raw = entries.map((e) => e.raw);
@@ -896,6 +918,35 @@ export async function editSavedMarkup(pdfPath: string, name: string, text: strin
   );
   await replaceFile(pdfPath, bytes);
   return { path: pdfPath, count: 1, sizeBefore: base.length, sizeAfter: bytes.length, sha256: sha256(bytes), rewritten };
+}
+
+/**
+ * Moves an annotation (a copy, so the old one stays in the history) by [dx, dy] on the page as
+ * displayed: its /Rect, its points, and its appearance, which gets a new copy shifted by /Matrix.
+ */
+function shiftAnnotation(lib: PdfLib, doc: PDFDocument, dict: PDFDict, g: PageGeometry, dx: number, dy: number): void {
+  const m = g.toUser;
+  const ux = m[0] * dx - m[2] * dy;
+  const uy = m[1] * dx - m[3] * dy;
+  const ctx = doc.context;
+  for (const key of ["Rect", "Vertices", "CL"]) {
+    const arr = dict.lookup(lib.PDFName.of(key));
+    if (!(arr instanceof lib.PDFArray)) continue;
+    const values = arr.asArray().map((v, i) => (v instanceof lib.PDFNumber ? v.asNumber() + (i % 2 ? uy : ux) : NaN));
+    if (values.every(Number.isFinite)) dict.set(lib.PDFName.of(key), ctx.obj(values));
+  }
+  const ap = dict.lookup(lib.PDFName.of("AP"));
+  const normal = ap instanceof lib.PDFDict ? ap.lookup(lib.PDFName.of("N")) : undefined;
+  if (!(normal instanceof lib.PDFRawStream)) {
+    // An appearance we can't shift: drop it, and the viewer draws one from the moved points.
+    dict.delete(lib.PDFName.of("AP"));
+    return;
+  }
+  const stream = normal.clone(ctx);
+  const old = stream.dict.lookup(lib.PDFName.of("Matrix"));
+  const matrix = old instanceof lib.PDFArray && old.size() === 6 ? old.asArray().map((v) => (v instanceof lib.PDFNumber ? v.asNumber() : 0)) : [1, 0, 0, 1, 0, 0];
+  stream.dict.set(lib.PDFName.of("Matrix"), ctx.obj([matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] + ux, matrix[5] + uy]));
+  dict.set(lib.PDFName.of("AP"), ctx.obj({ N: ctx.register(stream) }));
 }
 
 /**
