@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-26
+
+No schema changes; the CLI still validates against `ontology/v0.3.0`.
+
 ### CLI
 - The app's markups can be changed with the mouse and keyboard: click a markup on the PDF to select it, then press <kbd>Delete</kbd> or <kbd>Backspace</kbd> to remove it, or click it again (or press <kbd>Enter</kbd>) to change its text in a box over the PDF. A cloud is picked by its outline, so what's inside it can still be clicked. Each change saves right away to the set's copy and shows in its history, so undo and "Go back to here" work on it. An edited callout's text box is redrawn around the new text, its corner and arrow where they were. The AI can reword markups too, with a new `edit_markup` tool.
 - The app compares two drawing sets, such as two revisions. Tick two sets in the **Drawing sets** list (or press <kbd>Space</kbd> on each) and press **Compare**; the first ticked is A, the older one. Sheets pair by number, then by title, and the left panel lists what changed on each sheet (items added, removed, changed field by field, or moved; schedule rows; reworded notes), then the sheets only one set has and the unchanged ones. Picking a change shows both PDFs side by side at that spot, with pan and zoom locked together (<kbd>l</kbd> unlocks). **Overlay** (<kbd>o</kbd>) draws one page over the other, red for only in A and blue for only in B. When the sets share no sheets, both open side by side with a sheet menu on each, and **Compare these two sheets** (<kbd>p</kbd>) pairs any two sheets by hand, for one that was renumbered and renamed.
