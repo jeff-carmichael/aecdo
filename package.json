@@ -55,7 +55,7 @@
     "@types/node": "^22.0.0",
     "eslint": "^9.0.0",
     "typescript": "^5.7.0",
-    "typescript-eslint": "^8.72.0",
+    "typescript-eslint": "^8.77.0",
     "webview-bun": "^2.4.0"
   },
   "engines": {
