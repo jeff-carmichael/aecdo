@@ -111,12 +111,12 @@ export async function loadDrawingSet(path: string): Promise<DrawingSet> {
   try {
     text = await readFile(path, "utf-8");
   } catch (err) {
-    throw new Error(`Could not read "${path}": ${(err as Error).message}`);
+    throw new Error(`Could not read "${path}": ${(err as Error).message}`, { cause: err });
   }
   try {
     return JSON.parse(text) as DrawingSet;
   } catch (err) {
-    throw new Error(`Invalid JSON in "${basename(path)}": ${(err as Error).message}`);
+    throw new Error(`Invalid JSON in "${basename(path)}": ${(err as Error).message}`, { cause: err });
   }
 }
 
@@ -479,7 +479,7 @@ export class GuiApp {
   /** PDFs in the current folder without a .jsonld of the same name, and ones being processed. */
   private async pdfsToProcess(sets: string[]): Promise<HomePdf[]> {
     if (!this.processing) return [];
-    let names: string[] = [];
+    let names: string[];
     try {
       names = await listPdfs(this.cwd);
     } catch {

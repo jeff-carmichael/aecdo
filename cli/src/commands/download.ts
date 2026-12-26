@@ -15,10 +15,10 @@ export async function download(jobId: string, opts: ProcessOptions): Promise<voi
   } catch (err) {
     if (err instanceof ApiError) {
       if (err.statusCode === 409) {
-        throw new Error(`Job is still processing. Use "aecdo status ${jobId} --wait" to wait for completion.`);
+        throw new Error(`Job is still processing. Use "aecdo status ${jobId} --wait" to wait for completion.`, { cause: err });
       }
       if (err.statusCode === 410) {
-        throw new Error("Result expired (7-day retention). You will need to re-upload the file.");
+        throw new Error("Result expired (7-day retention). You will need to re-upload the file.", { cause: err });
       }
     }
     throw err;

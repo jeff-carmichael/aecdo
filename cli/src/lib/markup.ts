@@ -401,7 +401,7 @@ async function loadPdf(lib: PdfLib, bytes: Uint8Array, path: string): Promise<PD
     return await lib.PDFDocument.load(bytes, { updateMetadata: false });
   } catch (err) {
     if (err instanceof lib.EncryptedPDFError) {
-      throw new Error(`${basename(path)} is encrypted or password-protected, so aecdo can't add markups to it.`);
+      throw new Error(`${basename(path)} is encrypted or password-protected, so aecdo can't add markups to it.`, { cause: err });
     }
     throw err;
   }
@@ -618,7 +618,7 @@ async function replaceFile(path: string, bytes: Uint8Array): Promise<void> {
     await rm(tmp, { force: true });
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "EBUSY" || code === "EPERM" || code === "EACCES") {
-      throw new Error(`${basename(path)} is open in another program or read-only. Close it (e.g. in Bluebeam or Acrobat) and try again.`);
+      throw new Error(`${basename(path)} is open in another program or read-only. Close it (e.g. in Bluebeam or Acrobat) and try again.`, { cause: err });
     }
     throw err;
   }
@@ -644,7 +644,7 @@ async function update(
     if (changed.some((ref) => !check.context.lookup(ref))) throw new Error("an updated object is missing");
     return { bytes, rewritten: false };
   } catch (err) {
-    if (!allowRewrite) throw new Error(`couldn't append to this PDF's structure (${(err as Error).message})`);
+    if (!allowRewrite) throw new Error(`couldn't append to this PDF's structure (${(err as Error).message})`, { cause: err });
     return { bytes: await doc.save({ useObjectStreams: false }), rewritten: true };
   }
 }

@@ -23,7 +23,7 @@ export async function readJsonFile<T>(path: string, fallback: T): Promise<T> {
     return JSON.parse(await readFile(path, "utf-8")) as T;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return fallback;
-    throw new Error(`Could not read ${path}: ${(err as Error).message}`);
+    throw new Error(`Could not read ${path}: ${(err as Error).message}`, { cause: err });
   }
 }
 

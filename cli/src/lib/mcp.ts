@@ -433,7 +433,7 @@ export class McpHub {
       } catch (err) {
         const authProblem = err instanceof NeedsSignIn || err instanceof sdk.UnauthorizedError || /\b401\b|unauthori[sz]ed|authoriz/i.test((err as Error).message);
         if (authProblem && !hasAuthHeader(config)) throw new NeedsSignIn(name);
-        throw new Error(`Couldn't reach ${name}: ${(err as Error).message}`);
+        throw new Error(`Couldn't reach ${name}: ${(err as Error).message}`, { cause: err });
       }
     } else {
       const { StdioClientTransport, getDefaultEnvironment } = await import("@modelcontextprotocol/client/stdio");
@@ -447,7 +447,7 @@ export class McpHub {
       try {
         await client.connect(transport);
       } catch (err) {
-        throw new Error(`Couldn't start ${name} (${serverTarget(config)}): ${(err as Error).message}`);
+        throw new Error(`Couldn't start ${name} (${serverTarget(config)}): ${(err as Error).message}`, { cause: err });
       }
     }
     const tools: Tool[] = [];

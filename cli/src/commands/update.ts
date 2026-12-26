@@ -192,7 +192,7 @@ export async function update(opts: UpdateOptions): Promise<string | undefined> {
   try {
     latest = await fetchLatestVersion(fetchImpl);
   } catch (err) {
-    throw new Error(`Could not reach GitHub to check for updates: ${(err as Error).message}`);
+    throw new Error(`Could not reach GitHub to check for updates: ${(err as Error).message}`, { cause: err });
   }
   if (!latest) throw new Error(`Could not find the latest release at https://github.com/${REPO}/releases`);
 
