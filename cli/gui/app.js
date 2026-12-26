@@ -7,6 +7,7 @@ import { PdfView, loadPdfjs } from "./pdf-view.js";
 import { ChatPanel } from "./chat.js";
 import { SHORTCUTS, HINTS, typing } from "./keys.js";
 import { Splitter } from "./split.js";
+import { CompareView } from "./compare.js";
 
 void loadPdfjs();
 
@@ -31,11 +32,13 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 /** @type {any} */ let set = null;
 /** @type {any} */ let state = null;
 /** @type {any} */ let shown = null;
-/** @type {"sheets" | "main" | "pdf" | "chat"} */ let focus = "sheets";
+/** @type {"sheets" | "main" | "pdf" | "chat" | "compare"} */ let focus = "sheets";
 let quitting = false;
 /** @type {any} */ let pdfInfo = null;
 /** Selected row for each place, so "back" lands where you were. */
 const cursors = new Map();
+/** The open set's PDF changed while the comparison covered it. */
+let pdfStale = false;
 let previewTimer = 0;
 let previewSeq = 0;
 let messageTimer = 0;
@@ -112,9 +115,9 @@ const mainList = new VirtualList($("main-list"), {
 
 const chat = new ChatPanel($("chat-pane"), {
   api,
-  onSheetLink: (sheet) => void openSheet(sheet),
+  screen: onScreen,
+  onSheetLink: (sheet) => void (compare.active ? compare.goTo({ side: "b", sheet }) : openSheet(sheet)),
   onSourceLink: (id) => void openSource(id),
-  onLeave: () => setFocus(state?.sheet ? "main" : "sheets"),
   openSettings: () => void settingsModal(),
   openFile: (url) =>
     void api("api/open-file", { url }).then(
@@ -122,6 +125,40 @@ const chat = new ChatPanel($("chat-pane"), {
       (err) => toast(/** @type {Error} */ (err).message, "warn")
     ),
 });
+
+const compare = new CompareView({
+  api,
+  toast,
+  message,
+  onShow: (title, crumbs) => {
+    $("set-title").textContent = title;
+    $("crumbs").innerHTML = crumbs;
+    renderHints();
+  },
+  onClose: () => {
+    $("set-title").textContent = set?.title ?? "";
+    if (shown) renderCrumbs(shown);
+    splitter.fit();
+    if (pdfStale) void reloadPdf();
+    if (focus !== "chat") leaveChat();
+    renderHints();
+  },
+});
+
+/** Focus goes back to what the chat is beside. */
+function leaveChat() {
+  setFocus(state?.sheet ? "main" : "sheets");
+}
+
+/** What's on screen right now, sent with each question so the AI answers about that. */
+function onScreen() {
+  if (compare.active) return { compare: compare.screen() };
+  const row = shown?.kind === "preview" ? undefined : mainList.selectedRow;
+  return {
+    ...(pdfInfo?.available && pdf.pageIndex >= 0 ? { page: pdf.pageIndex, visible: pdf.visible() } : {}),
+    ...(state?.sheet && row && !row.heading ? { row: { label: row.label, id: row.box?.id } } : {}),
+  };
+}
 
 /** @param {number} pageIndex */
 function sheetAt(pageIndex) {
@@ -145,6 +182,7 @@ async function boot() {
 
 /** @param {any} boot */
 async function start(boot) {
+  await compare.close();
   set = boot;
   state = boot.state;
   pdfInfo = boot.pdf;
@@ -215,6 +253,12 @@ async function loadPdf() {
   } catch (err) {
     showMissingPdf({ missing: [`Couldn't open ${info.name}: ${/** @type {Error} */ (err).message}`], choices: [] });
   }
+}
+
+async function reloadPdf() {
+  pdfStale = false;
+  pdfInfo = await api("api/pdf-info");
+  await loadPdf();
 }
 
 /** @param {any} info */
@@ -439,6 +483,10 @@ async function openSheet(sheet) {
  * @param {string} id
  */
 async function openSource(id) {
+  if (compare.active) {
+    const spot = await api("api/compare/find", { id });
+    return spot ? compare.goTo(spot) : message("That isn't in either of the sets being compared.");
+  }
   const s = await api("api/id", { id });
   applyState(s);
   if (s.target?.id !== id) return;
@@ -473,13 +521,14 @@ function schedulePreview(sheet, delay = 50) {
   }, delay);
 }
 
-/** @param {"sheets" | "main" | "pdf" | "chat"} f */
+/** @param {"sheets" | "main" | "pdf" | "chat" | "compare"} f */
 function setFocus(f) {
+  if (compare.active && f !== "chat") f = "compare";
   if (f === "main" && !state?.sheet) f = "sheets";
   if (f === "chat") openChat();
   if (f !== "sheets") stopPickingSet();
   if (f !== "pdf" && pdf.selectedMarkup) pdf.selectMarkup(undefined);
-  const leavingPreview = focus === "sheets" && f !== "sheets";
+  const leavingPreview = f !== "sheets" && !compare.active;
   focus = f;
   for (const p of document.querySelectorAll(".pane")) p.classList.toggle("focused", /** @type {HTMLElement} */ (p).dataset.focus === f);
   if (leavingPreview && shown?.kind === "preview" && state) {
@@ -491,6 +540,7 @@ function setFocus(f) {
     const row = sheetList.selectedRow;
     if (row && state && !state.sheet) schedulePreview(row.n, 0);
   } else if (f === "main") $("main-list").focus({ preventScroll: true });
+  else if (f === "compare") $("cmp-list").focus({ preventScroll: true });
   else if (f === "pdf") $("pdf-stage").focus({ preventScroll: true });
   else if (f === "chat") {
     // The chat pane takes focus without jumping into the input, so [ ] switch chats; Enter or a starts typing.
@@ -502,7 +552,7 @@ function setFocus(f) {
 }
 
 function cycleFocus(/** @type {number} */ dir) {
-  /** @type {("sheets" | "main" | "pdf" | "chat")[]} */
+  /** @type {(typeof focus)[]} */
   const order = ["sheets", "main", "pdf"];
   if (!$("chat-pane").hidden) order.push("chat");
   const i = order.indexOf(focus);
@@ -510,7 +560,7 @@ function cycleFocus(/** @type {number} */ dir) {
 }
 
 function renderHints() {
-  let hints = (pickingSet ? HINTS.sets : focus === "chat" && chat.typing ? HINTS.chatInput : focus === "pdf" && pdf.selectedMarkup ? HINTS.markup : HINTS[focus]) ?? [];
+  let hints = (pickingSet ? (picks.length === 2 ? HINTS.compareSets : HINTS.sets) : focus === "chat" && chat.typing ? HINTS.chatInput : focus === "pdf" && pdf.selectedMarkup ? HINTS.markup : HINTS[focus]) ?? [];
   if (focus === "sheets" && !pickingSet && find.value.trim()) hints = [...hints, ["Esc", "show all sheets"]];
   $("hints").innerHTML = hints.map(([k, v]) => `<span><kbd>${esc(k)}</kbd> ${esc(v)}</span>`).join("");
 }
@@ -581,6 +631,8 @@ let pickingSet = false;
 let setSelected = 0;
 /** Whether the list of sets is shown; folded, its heading names the open set. Kept while the app is open. */
 let setsOpen = false;
+/** Files of the sets picked to compare, A first. */
+/** @type {string[]} */ let picks = [];
 
 /** Lists the folder's drawing sets that have a PDF of the same name above the sheets, when there's more than one. */
 async function refreshSets() {
@@ -595,6 +647,7 @@ async function refreshSets() {
 }
 
 function drawSets() {
+  picks = picks.filter((f) => folderSets.some((s) => s.file === f));
   $("set-switcher").hidden = folderSets.length < 2;
   $("set-switcher").classList.toggle("open", setsOpen);
   $("sheets-pane").classList.toggle("picking-set", pickingSet);
@@ -603,10 +656,50 @@ function drawSets() {
   const list = $("set-list");
   list.hidden = !setsOpen;
   list.innerHTML = folderSets
-    .map((s, i) => `<li class="${s.open ? "open" : ""}${i === setSelected ? " selected" : ""}" data-i="${i}" title="${esc(s.open ? `${s.file} is open` : `Open ${s.file}`)}"><span class="name">${esc(s.name)}</span></li>`)
+    .map((s, i) => {
+      const p = picks.indexOf(s.file);
+      const box = `<span class="pick${p >= 0 ? " on" : ""}" role="checkbox" aria-checked="${p >= 0}" title="${p >= 0 ? "Picked to compare; click to unpick" : "Pick to compare (Space)"}">${p >= 0 ? "AB"[p] : ""}</span>`;
+      return `<li class="${s.open ? "open" : ""}${i === setSelected ? " selected" : ""}" data-i="${i}" title="${esc(s.open ? `${s.file} is open` : `Open ${s.file}`)}">${box}<span class="name">${esc(s.name)}</span></li>`;
+    })
     .join("");
   list.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
+  const bar = $("compare-bar");
+  bar.hidden = !setsOpen || picks.length === 0;
+  const name = (/** @type {string} */ f) => folderSets.find((s) => s.file === f)?.name ?? f;
+  $("compare-picked").innerHTML =
+    picks.length === 2
+      ? picks.map((f, i) => `<span title="${esc(f)}"><b class="side-${"ab"[i]}">${"AB"[i]}</b> ${esc(name(f))}</span>`).join("")
+      : `<span><b class="side-a">A</b> ${esc(name(picks[0] ?? ""))}</span><span class="dim">Pick one more set to compare</span>`;
+  /** @type {HTMLButtonElement} */ ($("compare-go")).disabled = picks.length !== 2;
+  $("compare-swap").hidden = picks.length !== 2;
 }
+
+/** Picks a set to compare, or unpicks it; the first picked is A, the older one. Picking a third drops the oldest pick. */
+function togglePick(/** @type {number} */ i) {
+  const file = folderSets[i]?.file;
+  if (!file) return;
+  picks = picks.includes(file) ? picks.filter((f) => f !== file) : [...picks, file].slice(-2);
+  drawSets();
+  renderHints();
+}
+
+async function startCompare() {
+  if (picks.length !== 2) return message("Pick two drawing sets to compare: Space or the box beside each.");
+  stopPickingSet();
+  try {
+    await compare.start(picks[0], picks[1]);
+    splitter.fit();
+    setFocus("compare");
+  } catch (err) {
+    toast(/** @type {Error} */ (err).message, "warn");
+  }
+}
+
+$("compare-go").addEventListener("click", () => void startCompare());
+$("compare-swap").addEventListener("click", () => {
+  picks.reverse();
+  drawSets();
+});
 
 /** Shows or folds the list of sets; showing it from the keyboard puts the arrows in it. */
 function toggleSets(pick = false) {
@@ -620,8 +713,11 @@ function toggleSets(pick = false) {
 $("sets-toggle").addEventListener("click", () => toggleSets());
 
 $("set-list").addEventListener("click", (e) => {
-  const li = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest("li[data-i]"));
-  if (li) void switchSet(Number(li.dataset.i));
+  const target = /** @type {HTMLElement} */ (e.target);
+  const li = /** @type {HTMLElement | null} */ (target.closest("li[data-i]"));
+  if (!li) return;
+  if (target.closest(".pick")) return togglePick(Number(li.dataset.i));
+  void switchSet(Number(li.dataset.i));
 });
 
 /** Moves the arrows into the list of sets, starting at the open one. */
@@ -673,12 +769,27 @@ function setKey(k) {
       setSelected = k === "Home" ? 0 : folderSets.length - 1;
       drawSets();
       return true;
+    case " ":
+    case "x":
+      togglePick(setSelected);
+      return true;
     case "Enter":
+      if (picks.length === 2) void startCompare();
+      else void switchSet(setSelected);
+      return true;
     case "ArrowRight":
     case "l":
       void switchSet(setSelected);
       return true;
     case "Escape":
+      if (picks.length) {
+        picks = [];
+        drawSets();
+        renderHints();
+        return true;
+      }
+      stopPickingSet();
+      return true;
     case "ArrowLeft":
     case "h":
     case "Backspace":
@@ -714,7 +825,7 @@ function toggleChat() {
     app.classList.remove("chat-open");
     $("chat-btn").textContent = "Ask AI";
     splitter.fit();
-    if (focus === "chat") setFocus(state?.sheet ? "main" : "sheets");
+    if (focus === "chat") leaveChat();
   }
 }
 
@@ -1791,10 +1902,13 @@ function listen() {
         void refreshMarkups();
         break;
       case "pdf":
-        void api("api/pdf-info").then((info) => {
-          pdfInfo = info;
-          return loadPdf();
-        });
+        if (compare.active) pdfStale = true;
+        else void reloadPdf();
+        break;
+      case "compare":
+        if (!compare.active) break;
+        if (ev.show) void compare.goTo(ev.show);
+        else void compare.refreshB();
         break;
       case "toast":
         toast(ev.text, ev.level);
@@ -1858,6 +1972,22 @@ function onProcess(ev) {
 let digits = "";
 let digitTimer = 0;
 
+/** Keys that work the same with the comparison on screen: the chat's, Settings, help, and quit. */
+const CHAT_KEYS = ["a", "@", "t", "r", "c", "?", ",", "q"];
+
+/**
+ * Keys while comparing. From the chat, Tab and Esc go back to the changes and [ ] still switch chats.
+ * @param {KeyboardEvent} e
+ */
+function compareKey(e) {
+  if (e.key === "Tab") setFocus(focus === "chat" || $("chat-pane").hidden ? "compare" : "chat");
+  else if (focus !== "chat") return compare.key(e);
+  else if (e.key === "Escape") leaveChat();
+  else if (e.key === "[" || e.key === "]") chat.cycle(e.key === "]" ? 1 : -1);
+  else return false;
+  return true;
+}
+
 /** @param {KeyboardEvent} e */
 function onKey(e) {
   if (modal) {
@@ -1882,12 +2012,12 @@ function onKey(e) {
     setFocus("chat");
     return void chat.newThread();
   }
-  if ((e.ctrlKey || e.metaKey) && e.key === "f") {
+  if (!compare.active && (e.ctrlKey || e.metaKey) && e.key === "f") {
     e.preventDefault();
     return startFinding();
   }
   if (typing(e)) return;
-  if ((e.ctrlKey || e.metaKey) && (e.key === "c" || e.key === "C") && !window.getSelection()?.toString() && shown?.copy) {
+  if ((e.ctrlKey || e.metaKey) && (e.key === "c" || e.key === "C") && !window.getSelection()?.toString() && shown?.copy && !compare.active) {
     e.preventDefault();
     return void copyShown();
   }
@@ -1952,6 +2082,9 @@ function onKey(e) {
         }
     }
   }
+
+  if (compare.active && compareKey(e)) return handled();
+  if (compare.active && !CHAT_KEYS.includes(k)) return;
 
   if (e.shiftKey && k.startsWith("Arrow")) {
     handled();

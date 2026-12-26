@@ -20,9 +20,11 @@
     <div class="top-actions">
       <button id="markups-btn" class="chip" title="Markups on this PDF (m)">Markups <span id="markups-count" class="badge" hidden></span></button>
       <button id="chat-btn" class="chip" title="Ask AI (a), show or hide the chat (c)">Ask AI</button>
+      <span id="cmp-mode" class="seg cmp-only" role="group" aria-label="How to show the two sets"><button data-mode="side" title="Both PDFs side by side">Side by side</button><button data-mode="overlay" title="One page over the other: red is only in A, blue only in B (o)">Overlay</button></span>
       <button id="settings-btn" class="chip" title="Settings: AI models and API credentials (,)">Settings<span class="update-dot" hidden></span></button>
       <button id="theme-btn" class="chip icon-chip" aria-pressed="false"></button>
       <button id="help-btn" class="chip" title="Keyboard shortcuts (?)">?</button>
+      <button id="cmp-close" class="chip cmp-only" title="Back to the open set (Esc)">Close ✕</button>
     </div>
   </header>
   <main id="panes">
@@ -30,6 +32,7 @@
       <div id="set-switcher" hidden>
         <button id="sets-toggle" class="switcher-head" aria-expanded="false" aria-controls="set-list" title="Show or hide the drawing sets in this folder (s)"><span class="chev" aria-hidden="true">▸</span><span>Drawing sets</span><span id="sets-current"></span><kbd>s</kbd></button>
         <ul id="set-list" hidden aria-label="Drawing sets in this folder"></ul>
+        <div id="compare-bar" hidden><span id="compare-picked"></span><button id="compare-swap" class="icon" title="Swap A and B">⇄</button><button id="compare-go" class="primary" title="Compare the two sets (Enter)">Compare ›</button></div>
       </div>
       <div class="find-row">
         <input id="find" type="search" placeholder="Find a sheet" aria-label="Find a sheet" autocomplete="off" spellcheck="false">
@@ -66,6 +69,45 @@
         <button class="icon" id="zoom-target" title="Zoom to selection (z)">Sel</button>
       </div>
     </section>
+    <div id="compare" hidden>
+      <section id="cmp-list-pane" class="pane" data-focus="compare">
+        <div class="main-head">
+          <div id="cmp-kicker" class="kicker"></div>
+          <h1 id="cmp-heading"></h1>
+          <div id="cmp-sub" class="subtitle"></div>
+        </div>
+        <div id="cmp-list"></div>
+      </section>
+      <section id="cmp-pdf-pane" class="pane" data-focus="compare">
+        <div id="cmp-note" role="status" hidden><span>These sets don't share any sheets. Pick a sheet on each side, from the list or the menu above each drawing.</span><button id="cmp-note-ok" class="icon">Got it</button></div>
+        <div id="cmp-detail" hidden><div id="cmp-detail-text"></div><button id="cmp-cloud" class="primary" hidden>Cloud it on B</button></div>
+        <div id="cmp-sides">
+          <div class="cmp-side">
+            <div class="cmp-side-head"><span class="side-tag side-a">A</span><select id="cmp-sheet-a" aria-label="Sheet shown from A"></select><span class="spacer"></span><span id="cmp-set-a" class="dim"></span></div>
+            <div id="cmp-stage-a" class="cmp-stage" tabindex="-1"><div id="cmp-missing-a" class="cmp-missing" hidden></div></div>
+          </div>
+          <div class="cmp-side">
+            <div class="cmp-side-head"><span class="side-tag side-b">B</span><select id="cmp-sheet-b" aria-label="Sheet shown from B"></select><span class="spacer"></span><span id="cmp-set-b" class="dim"></span></div>
+            <div id="cmp-stage-b" class="cmp-stage" tabindex="-1"><div id="cmp-missing-b" class="cmp-missing" hidden></div></div>
+          </div>
+          <div class="cmp-side cmp-overlay">
+            <div class="cmp-side-head"><span class="side-tag side-a">A</span><span class="side-tag side-b">B</span><span id="cmp-overlay-what"></span><span class="spacer"></span><span class="legend"><span><i class="only-a"></i>only in A</span><span><i class="only-b"></i>only in B</span><span><i class="both"></i>in both</span></span></div>
+            <div id="cmp-stage-o" class="cmp-stage" tabindex="-1"></div>
+          </div>
+        </div>
+        <div id="cmp-bar">
+          <button id="cmp-lock" class="chip" aria-pressed="true" title="Pan and zoom both sides together (l)">Locked together</button>
+          <span id="cmp-lock-note" class="dim"></span>
+          <span class="spacer"></span>
+          <button id="cmp-pair" class="primary" title="Treat these two sheets as versions of each other and list their changes (p)" hidden>Compare these two sheets</button>
+          <span id="cmp-steps"><button class="icon" id="cmp-prev" title="Previous change ([)">‹ Prev</button><span id="cmp-pos"></span><button class="icon" id="cmp-next" title="Next change (])">Next ›</button></span>
+          <button class="icon" id="cmp-zoom-out" title="Zoom out (−)">−</button>
+          <span id="cmp-zoom">–</span>
+          <button class="icon" id="cmp-zoom-in" title="Zoom in (+)">+</button>
+          <button class="icon" id="cmp-fit" title="Fit page (f)">Fit</button>
+        </div>
+      </section>
+    </div>
     <aside id="chat-pane" class="pane" data-focus="chat" hidden>
       <div class="chat-head">
         <div id="thread-tabs" role="tablist"></div>
@@ -74,7 +116,7 @@
       </div>
       <div id="chat-log" aria-live="polite" tabindex="-1"></div>
       <div class="chat-compose">
-        <textarea id="chat-input" rows="1" placeholder="Ask about this sheet…  (@model to switch)" spellcheck="true"></textarea>
+        <textarea id="chat-input" rows="1" placeholder="Ask about what's on screen…  (@model to switch)" spellcheck="true"></textarea>
         <div class="chat-meta">
           <div id="chat-model"></div>
           <button id="chat-stop" class="chip" hidden title="Stop (Esc)">Stop</button>

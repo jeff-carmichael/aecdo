@@ -32,13 +32,17 @@ An `AGENTS.md` in the folder guides both the [app's assistant](assistant.md#agen
 | `aecdo summary <file>` | Counts of sheets, drawings, items, tables |
 | `aecdo sheets <file>` | One line per sheet |
 | `aecdo page <file> <sheet>` | Everything on one sheet (`A101` or page index) |
+| `aecdo compare <old> <new>` | What changed between two versions of a set, sheet by sheet |
 
 Options: `--format json`, `--pretty`, `-o <file>`, and `--schema <path>` for `validate`.
 
 ```bash
 aecdo validate plans.jsonld --format json
 aecdo page plans.jsonld A601 --format json --pretty -o a601.json
+aecdo compare rev1.jsonld rev2.jsonld --format json
 ```
+
+`compare` pairs sheets by number, then by title, and lists items, table rows (by their first cell, such as a door mark), and notes that were added, removed, changed, or moved. JSON gives `pairs` (each with `a`, `b`, and `changes`, whose `a`/`b` hold the `@id` and `bbox` on each side), `onlyA`, and `onlyB`.
 
 | Command | What it does |
 |---------|--------------|

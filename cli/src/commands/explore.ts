@@ -31,7 +31,7 @@ import {
   type AssistantInfo,
   type AssistantName,
 } from "../lib/llm.js";
-import { createAssistantSession, suggestTitle, type AssistantSession } from "../lib/assistant.js";
+import { createAssistantSession, suggestTitle, type AssistantMarkups, type AssistantSession, type AssistantView } from "../lib/assistant.js";
 import {
   findSourcePdf,
   sourcePdfCandidates,
@@ -39,7 +39,6 @@ import {
   unionBBox,
   type BBox,
 } from "../lib/pdf-page.js";
-import type { MarkupSession } from "./markups.js";
 import type { MutableModels } from "@earendil-works/pi-ai";
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { DrawingSet, Sheet, Drawing, Layer, Item, Table, Note, Image } from "../types.js";
@@ -1028,11 +1027,10 @@ export interface AssistantOutput {
 export interface AssistantBridgeOptions {
   data: DrawingSet;
   filePath: string;
-  explorer: Explorer;
+  /** What's on screen, and how the assistant moves it. */
+  view: AssistantView;
   out: AssistantOutput;
-  markups?: MarkupSession;
-  /** Called after each move the assistant makes, so the screen can show it. */
-  onNavigate?: () => void;
+  markups?: AssistantMarkups;
   /** Shows the open place on the PDF page (the app zooms its PDF pane). */
   showPage?: () => Promise<string>;
   /** Called when the assistant starts using a tool. */
@@ -1141,7 +1139,7 @@ export class AssistantBridge {
     const existing = this.sessions.get(info.name);
     if (existing) return existing;
 
-    const { data, filePath, explorer, out, markups, onNavigate, onTool, showPage, conversation, serverTools } = this.opts;
+    const { data, filePath, view, out, markups, onTool, showPage, conversation, serverTools } = this.opts;
     this.models ??= await createLlmModels();
     const route = await pickRoute(this.models, info.name);
     if (!route) {
@@ -1155,14 +1153,7 @@ export class AssistantBridge {
         data,
         filePath,
         cwd: process.cwd(),
-        view: {
-          context: () => explorer.context(),
-          navigate: (command) => {
-            const result = explorer.navigate(command);
-            onNavigate?.();
-            return result;
-          },
-        },
+        view,
         showPage,
         markups,
         write: (text) => out.write(text),

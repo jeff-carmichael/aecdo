@@ -15,6 +15,7 @@ import { update, cleanupOldBinary } from "../src/commands/update.js";
 import { completion } from "../src/commands/completion.js";
 import { examples } from "../src/commands/examples.js";
 import { gui } from "../src/commands/gui.js";
+import { compare } from "../src/commands/compare.js";
 import { shortcut } from "../src/commands/shortcut.js";
 import { canPrompt } from "../src/lib/prompt.js";
 import { appVersion, isStandalone } from "../src/lib/version.js";
@@ -35,6 +36,10 @@ Commands for scripts and agents (plain output, never wait for input):
   summary <file>      Print a concise summary of a drawing set
   sheets <file>       List all sheets
   page <file> <id>    Print one sheet by sheet number or page index
+  compare <a> <b>     List what changed from drawing set a to set b: sheets
+                      are paired by number, then title; each pair lists the
+                      items, table rows, and notes added, removed, changed,
+                      or moved
   process <pdf>       Upload a PDF, wait for processing, and save the result
                       as <pdf name>.jsonld next to the PDF
   upload <pdf>        Upload a PDF and print the job ID
@@ -44,7 +49,7 @@ Commands for scripts and agents (plain output, never wait for input):
 For people:
   gui [file]          Open the app: the sheet list, what you've opened, and
                       the PDF page side by side, with the selection outlined
-                      in red, AI chats, and PDF markups. A window with the
+                      in red, AI chats, PDF markups, and comparing two sets. A window with the
                       standalone binary; otherwise, or with --browser, your
                       default browser. With no file, pick one in the app
   shortcut            Add aecdo to the Start menu (Windows), Applications
@@ -89,6 +94,7 @@ Examples:
   aecdo sheets drawings.jsonld --format json
   aecdo page drawings.jsonld A101
   aecdo page drawings.jsonld 0 --format json
+  aecdo compare rev1.jsonld rev2.jsonld
   aecdo process plans.pdf
   aecdo process plans.pdf --then summary
   aecdo process plans.pdf --stdout | jq .sheets
@@ -107,22 +113,25 @@ function fail(...lines: string[]): never {
 
 const USAGE_HINT = 'Run "aecdo --help" for usage information.';
 
-/** Loads a drawing set and runs one of the commands that read it. */
-async function runOnFile(command: "validate" | "summary" | "sheets" | "page", filePath: string, opts: ProcessOptions, selector?: string): Promise<void> {
-  const resolvedPath = resolve(filePath);
+/** Reads a drawing set, or exits with a message saying why it can't. */
+async function loadFile(filePath: string): Promise<DrawingSet> {
   let fileContent: string;
   try {
-    fileContent = await readFile(resolvedPath, "utf-8");
+    fileContent = await readFile(resolve(filePath), "utf-8");
   } catch (err) {
     fail(`Error: Could not read file "${filePath}": ${(err as Error).message}`);
   }
-
-  let data: DrawingSet;
   try {
-    data = JSON.parse(fileContent) as DrawingSet;
+    return JSON.parse(fileContent) as DrawingSet;
   } catch (err) {
     fail(`Error: Invalid JSON in "${filePath}": ${(err as Error).message}`);
   }
+}
+
+/** Loads a drawing set and runs one of the commands that read it. */
+async function runOnFile(command: "validate" | "summary" | "sheets" | "page", filePath: string, opts: ProcessOptions, selector?: string): Promise<void> {
+  const resolvedPath = resolve(filePath);
+  const data = await loadFile(filePath);
 
   const cmdOpts: CommandOptions = { format: opts.format, pretty: opts.pretty, output: opts.output, schema: opts.schema, pdf: opts.pdf };
 
@@ -263,6 +272,12 @@ async function main(): Promise<void> {
       case "download": {
         const jobId = options.positionals[0] ?? fail("Error: No job ID specified.", USAGE_HINT);
         await (command === "status" ? status : download)(jobId, opts);
+        break;
+      }
+      case "compare": {
+        const [a, b] = options.positionals;
+        if (!a || !b) fail("Error: Name two drawing sets to compare.", "Usage: aecdo compare <old.jsonld> <new.jsonld>");
+        await compare(await loadFile(a), await loadFile(b), [a, b], opts);
         break;
       }
       case "validate":

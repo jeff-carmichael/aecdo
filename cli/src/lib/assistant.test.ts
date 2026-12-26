@@ -45,22 +45,22 @@ function lastUserText(context: { messages: { role: string; content: unknown }[] 
   return (user.content as { type: string; text?: string }[]).map((c) => c.text ?? "").join("");
 }
 
-test("wraps prompts with the current explore view", () => {
+test("wraps prompts with the current explore view", async () => {
   const { explorer } = setup();
   explorer.handle("A101");
-  const prompt = wrapPrompt(explorer, "what is here?");
+  const prompt = await wrapPrompt(explorer, "what is here?");
   assert.match(prompt, /^<current_view>/);
   assert.match(prompt, /"view": "sheet"/);
   assert.match(prompt, /"location": "A101"/);
   assert.match(prompt, /what is here\?$/);
 });
 
-test("the system prompt asks for source links by @id, and the current view carries the ids", () => {
+test("the system prompt asks for source links by @id, and the current view carries the ids", async () => {
   const { explorer } = setup();
   const prompt = buildSystemPrompt({ filePath: "set.jsonld", cwd: "/tmp", data }, ASSISTANTS.claude);
   assert.match(prompt, /\[door 209B\]\(urn:uuid:…\)/);
   explorer.handle("A101");
-  assert.match(wrapPrompt(explorer, "?"), /"@id": "urn:uuid:/);
+  assert.match(await wrapPrompt(explorer, "?"), /"@id": "urn:uuid:/);
 });
 
 test("the assistant can navigate, take notes and fill a spreadsheet", async () => {

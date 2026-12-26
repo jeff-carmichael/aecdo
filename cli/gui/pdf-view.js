@@ -31,9 +31,10 @@ export function loadPdfjs() {
 export class PdfView {
   /**
    * @param {HTMLElement} stage
-   * @param {{ onBoxClick?: (box: Box) => void, onMarkupClick?: (markup: PdfMarkup | undefined) => void, onMarkupMove?: (markup: PdfMarkup, move: MarkupMove) => void, onRect?: (bbox: BBox, pageIndex: number) => void, onStatus?: (text: string) => void, onZoom?: (scale: number) => void }} hooks
+   * @param {{ onBoxClick?: (box: Box) => void, onMarkupClick?: (markup: PdfMarkup | undefined) => void, onMarkupMove?: (markup: PdfMarkup, move: MarkupMove) => void, onRect?: (bbox: BBox, pageIndex: number) => void, onStatus?: (text: string) => void, onZoom?: (scale: number) => void, onView?: (view: View) => void }} hooks
    *   `onMarkupClick` gets the markup clicked, or undefined for a click off every markup while one is selected;
-   *   `onMarkupMove` gets the selected markup dragged somewhere else, or a callout's arrow tip dragged
+   *   `onMarkupMove` gets the selected markup dragged somewhere else, or a callout's arrow tip dragged;
+   *   `onView` hears every pan and zoom, so another view can follow it
    */
   constructor(stage, hooks = {}) {
     this.stage = stage;
@@ -64,6 +65,8 @@ export class PdfView {
     /** @type {{ name: string, by?: [number, number], tip?: [number, number] } | undefined} where the selected markup is being dragged to */
     this.moving = undefined;
     this.renderToken = 0;
+    /** @type {View | undefined} the view last told to `onView` */
+    this.emitted = undefined;
     /** @type {any} */
     this.baseTask = undefined;
     /** @type {any} */
@@ -107,9 +110,6 @@ export class PdfView {
   async open(url, key) {
     if (this.docKey === key && this.doc) return;
     const pdfjs = await loadPdfjs();
-    const old = this.loading;
-    this.docKey = key;
-    this.cache.clear();
     const root = new URL("../pdfjs/", import.meta.url).href;
     const task = pdfjs.getDocument({
       url,
@@ -123,17 +123,47 @@ export class PdfView {
       isEvalSupported: false,
       enableXfa: false,
     });
+    await this.useDoc(task.promise, key, task);
+  }
+
+  /**
+   * Shows a document: one PDF.js opened, or anything with `numPages` and `getPage(n)` whose pages
+   * can `getViewport` and `render` like PDF.js pages (the compare overlay draws two pages as one).
+   * @param {Promise<any>} doc
+   * @param {string} key changes when the document changes
+   * @param {any} [task] PDF.js loading task, destroyed when another document replaces it
+   */
+  async useDoc(doc, key, task) {
+    if (this.docKey === key && this.doc) return;
+    const old = this.loading;
+    this.docKey = key;
+    this.cache.clear();
     this.loading = task;
-    this.doc = await task.promise;
-    void old?.destroy();
+    this.doc = await doc;
+    // A sharp re-render still waiting to start would draw from the document let go here.
+    this.cancelDetail();
+    if (old !== task) void old?.destroy();
     // Same page in the new file (e.g. after adding a markup): stay where the view was.
     const index = this.pageIndex;
     const view = this.view;
     this.pageIndex = -1;
-    if (index >= 0) {
+    if (index >= 0 && index < this.doc.numPages) {
       await this.show(index, "fit");
       this.applyView(view, false);
     }
+  }
+
+  /** Lets go of the document, e.g. when the compare view closes. */
+  clear() {
+    this.cancelDetail();
+    this.baseTask?.cancel();
+    void this.loading?.destroy();
+    this.loading = undefined;
+    this.doc = undefined;
+    this.docKey = "";
+    this.cache.clear();
+    this.pageIndex = -1;
+    this.page.hidden = true;
   }
 
   get pageCount() {
@@ -284,6 +314,8 @@ export class PdfView {
    */
   applyView(v, animate) {
     cancelAnimationFrame(this.anim);
+    // The view was made for the pane as it is now, so a resize still to be reported mustn't shift it again.
+    if (this.stage.clientWidth) this.lastStage = this.stageSize;
     if (!animate) {
       this.view = v;
       this.paint();
@@ -313,7 +345,8 @@ export class PdfView {
     this.anim = requestAnimationFrame(stepper);
   }
 
-  paint() {
+  /** @param {boolean} [follow] false when the pane resized: the view only kept its center, so `onView` doesn't hear it */
+  paint(follow = true) {
     const { s, tx, ty } = this.view;
     this.page.style.transform = this.over.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
     const d = this.detailView;
@@ -322,6 +355,12 @@ export class PdfView {
       this.detail.style.transform = `translate(${tx - d.tx * k}px, ${ty - d.ty * k}px) scale(${k})`;
     }
     this.hooks.onZoom?.(s);
+    // Only real moves: a sharp re-render repaints the same view, which mustn't stop a view that follows this one.
+    const e = this.emitted;
+    if (!e || e.s !== s || e.tx !== tx || e.ty !== ty) {
+      this.emitted = { s, tx, ty };
+      if (follow) this.hooks.onView?.(this.emitted);
+    }
     this.placeEditor();
     this.scheduleDetail();
   }
@@ -358,7 +397,7 @@ export class PdfView {
   }
 
   resized() {
-    if (this.pageIndex < 0) return;
+    if (this.pageIndex < 0 || !this.stage.clientWidth) return;
     const prev = this.lastStage;
     const now = this.stageSize;
     this.lastStage = now;
@@ -366,7 +405,7 @@ export class PdfView {
       // Keep the same page point in the middle of the pane.
       const v = this.view;
       this.view = { s: v.s, tx: v.tx + (now.w - prev.w) / 2, ty: v.ty + (now.h - prev.h) / 2 };
-      this.paint();
+      this.paint(false);
     }
     const entry = this.cache.get(this.pageIndex);
     if (entry && entry.scale < this.baseScale() * 0.8) void this.renderBase(entry, this.renderToken);
@@ -659,6 +698,17 @@ export class PdfView {
   toPage(x, y) {
     const v = this.view;
     return { x: (x - v.tx) / v.s, y: (y - v.ty) / v.s };
+  }
+
+  /** The part of the page in view, in PDF points, or undefined when all of it is. @returns {[number, number, number, number] | undefined} */
+  visible() {
+    if (!this.doc || this.pageIndex < 0) return undefined;
+    const size = this.size;
+    const p = this.toPage(0, 0);
+    const q = this.toPage(this.stageSize.w, this.stageSize.h);
+    const box = [Math.max(0, p.x), Math.max(0, p.y), Math.min(size.w, q.x), Math.min(size.h, q.y)].map(Math.round);
+    const whole = box[0] <= 1 && box[1] <= 1 && box[2] >= size.w - 1 && box[3] >= size.h - 1;
+    return whole || box[0] >= box[2] || box[1] >= box[3] ? undefined : /** @type {[number, number, number, number]} */ (box);
   }
 
   listen() {

@@ -20,10 +20,12 @@ import type { BBox } from "./pdf-page.js";
 
 /** What the assistant can see and drive. Implemented by Explorer. */
 export interface AssistantView {
-  /** The current view as structured data for the model. */
+  /** What's on the user's screen, as structured data for the model; asked for again with every question. */
   context(): unknown;
   /** Runs a navigation command (sheet number, entry number, "back", "top", "all") and returns the new context, plus any output. */
   navigate(command: string): unknown;
+  /** Set A or B while the user compares two drawing sets. */
+  compared?(side: "A" | "B"): DrawingSet | undefined;
 }
 
 export interface AssistantHost {
@@ -120,7 +122,8 @@ Its data follows the AEC Drawing Ontology: DrawingSet → Sheet → Drawing (pla
 Items are "tag" (annotations, symbols), "thing" (physical elements) or "area" (regions); their "data" object holds whatever was extracted.
 Sheets also hold tables (pipe-delimited rows), notes and images. bbox values are [xmin, ymin, xmax, ymax] on the sheet in PDF points (72 per inch) from the top-left corner of the page, y down.
 
-Each user message starts with <current_view>, the part of the set the user is looking at right now. Treat it as "this page". It also says how the user got there: "arrivedVia" when they followed a reference to it, "recentlyVisited" (the last few places, oldest first, including references they followed), and "backGoesTo". When the question refers to something earlier ("the tag I came from", "that door"), look there.
+Each user message starts with <current_view>, the part of the set the user is looking at right now. Treat it as "this page". It also says how the user got there: "arrivedVia" when they followed a reference to it, "recentlyVisited" (the last few places, oldest first, including references they followed), and "backGoesTo". When the question refers to something earlier ("the tag I came from", "that door"), look there. "onScreen" says what the PDF pane shows: its sheet, the part zoomed in on, the markups there, and the row picked in the list. "this" or "here" usually means one of those.
+When the user is comparing two drawing sets, <current_view> is the comparison instead: A (usually the older set) and B, the sheets shown, "selectedChange", and the numbered changes. Then navigate takes a change number or a sheet number and moves the comparison, list_sheets and read_sheet take set "A" or "B", and markups go on B's copy, around the selected change unless you pass a bbox and B's sheet. The user can see all of this, so answer about it directly.
 You can move around with the navigate tool, using the same commands the user types: a sheet number or its number (1, 2, …) in the sheet list shown (or a group number or prefix such as "A" when the sheet list shows groups), an entry number from the current list, "r1", "r2", … to follow a reference shown as "→ [r1] …" (to another drawing, schedule, or item), "up" (one level up the tree), "back" (to the previous place, e.g. before a jump), "top", or "all". The user sees every move.
 Use list_sheets and read_sheet to look at other sheets without moving the user.
 ${host.showPage ? `${showPage}
@@ -178,8 +181,8 @@ ${instructions.text}${instructions.truncated ? "\n… [truncated]" : ""}
 </project_instructions>`;
 }
 
-export function wrapPrompt(view: AssistantView, text: string): string {
-  return `<current_view>\n${truncateJson(view.context())}\n</current_view>\n\n${text}`;
+export async function wrapPrompt(view: AssistantView, text: string): Promise<string> {
+  return `<current_view>\n${truncateJson(await view.context())}\n</current_view>\n\n${text}`;
 }
 
 const cellValueSchema = (T: typeof import("@earendil-works/pi-ai").Type): TSchema =>
@@ -216,6 +219,13 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
     return text(`${result} ${name}. Link for the user: ${fileLink(path)}`);
   };
   const value = cellValueSchema(T);
+  const comparedSet = T.Optional(T.Union([T.Literal("A"), T.Literal("B")], { description: "While comparing two sets: which one to read. Leave out for the open set" }));
+  const dataOf = (side?: "A" | "B"): DrawingSet => {
+    if (!side) return host.data;
+    const data = host.view.compared?.(side);
+    if (!data) throw new Error("No sets are being compared; leave out set to read the open one.");
+    return data;
+  };
 
   const tools: AgentTool[] = [
     ...(host.showPage
@@ -236,7 +246,7 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "navigate",
       label: "Navigate",
       description:
-        'Move the view the user sees: a sheet number or its number (1, 2, …) in the sheet list shown, a group number or prefix (when the sheet list shows groups), an entry number from the current list, "r1"/"r2"/… (follow a reference tagged "→ [r1]"), "up" (one level up the tree), "back" (to the previous place, e.g. before a jump), "top", or "all" (the whole sheet, returned as output). Returns the new current view, with output when the command said something else, such as an error.',
+        'Move the view the user sees: a sheet number or its number (1, 2, …) in the sheet list shown, a group number or prefix (when the sheet list shows groups), an entry number from the current list, "r1"/"r2"/… (follow a reference tagged "→ [r1]"), "up" (one level up the tree), "back" (to the previous place, e.g. before a jump), "top", or "all" (the whole sheet, returned as output). While two sets are compared: a change number or a sheet number. Returns the new current view, with output when the command said something else, such as an error.',
       parameters: T.Object({ command: T.String({ description: 'e.g. "A101", "3", "r1", "back", "top"' }) }),
       executionMode: "sequential",
       execute: (_id, params: { command: string }) => text(truncateJson(host.view.navigate(params.command))),
@@ -246,12 +256,13 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       label: "List sheets",
       description: `List the sheets in the drawing set with number, title, page index and content counts, ${LIST_SHEETS_PAGE} at a time. Narrow with filter, page with offset.`,
       parameters: T.Object({
+        set: comparedSet,
         filter: T.Optional(T.String({ description: 'Only sheets whose number or title contains this text, e.g. "A2" or "door"' })),
         offset: T.Optional(T.Number({ description: "Skip this many matching sheets, to see the next page" })),
       }),
-      execute: (_id, params: { filter?: string; offset?: number }) => {
+      execute: (_id, params: { set?: "A" | "B"; filter?: string; offset?: number }) => {
         const f = params.filter?.trim().toLowerCase();
-        const matches = (host.data.sheets ?? []).filter(
+        const matches = (dataOf(params.set).sheets ?? []).filter(
           (s) => !f || s.sheetNumber.toLowerCase().includes(f) || s.title.toLowerCase().includes(f)
         );
         const offset = Math.max(0, Math.floor(params.offset ?? 0));
@@ -278,10 +289,10 @@ export function buildTools(host: AssistantHost, T: typeof import("@earendil-work
       name: "read_sheet",
       label: "Read sheet",
       description: "Return the full data of one sheet (by sheet number or page index) without moving the user's view.",
-      parameters: T.Object({ sheet: T.String() }),
-      execute: (_id, params: { sheet: string }) => {
+      parameters: T.Object({ sheet: T.String(), set: comparedSet }),
+      execute: (_id, params: { sheet: string; set?: "A" | "B" }) => {
         const sel = params.sheet.trim();
-        const sheet = (host.data.sheets ?? []).find(
+        const sheet = (dataOf(params.set).sheets ?? []).find(
           (s) => s.sheetNumber.toLowerCase() === sel.toLowerCase() || String(s.pageIndex) === sel
         );
         if (!sheet) throw new Error(`No sheet "${sel}"`);
@@ -565,7 +576,7 @@ export async function createAssistantSession(
     info,
     async ask(textInput: string) {
       await refreshServerTools();
-      await agent.prompt(wrapPrompt(host.view, textInput));
+      await agent.prompt(await wrapPrompt(host.view, textInput));
       if (midLine) line("");
     },
     abort() {

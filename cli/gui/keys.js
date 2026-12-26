@@ -12,6 +12,7 @@ export const SHORTCUTS = [
       ["1 2 3 …", "pick a row by its number"],
       ["/", "find a sheet by number or title; ↓ goes into the matches, Esc shows all"],
       ["s", "show or hide the other drawing sets in this folder"],
+      ["Space  or  x", "in the drawing sets: pick two to compare (the first is A, the older)"],
       ["Tab", "switch between the sheet list, the contents, and the PDF"],
       ["Home  End  PgUp  PgDn", "jump in the list"],
     ],
@@ -32,7 +33,7 @@ export const SHORTCUTS = [
   [
     "AI and markups",
     [
-      ["a  or  @", "go to the chat; then just type your question"],
+      ["a  or  @", "go to the chat; then just type your question about what's on screen"],
       ["t  or  Ctrl+T", "start another chat"],
       ["r", "past chats of this set: pick one to carry on"],
       ["[  ]", "switch chats (also in the chat until you type)"],
@@ -43,6 +44,20 @@ export const SHORTCUTS = [
       ["Esc", "stop an answer, stop typing, then leave the chat"],
       ["M", "mark up what's selected"],
       ["m", "markups: go to, undo, delete"],
+    ],
+  ],
+  [
+    "Comparing two sets",
+    [
+      ["↑ ↓", "move through the changes and sheets"],
+      ["[  ]", "previous or next change"],
+      ["o", "side by side or overlaid (red only in A, blue only in B)"],
+      ["l", "lock the two sides together, or let each pan and zoom on its own"],
+      ["p", "compare the two sheets shown, as versions of each other"],
+      ["z  or  Enter", "zoom to the change"],
+      ["M", "cloud the change on B's copy, or take its cloud off"],
+      ["a  c  t  r", "the AI chat, as elsewhere: it sees the comparison"],
+      ["Esc", "close the comparison"],
     ],
   ],
   [
@@ -61,7 +76,9 @@ export const SHORTCUTS = [
 /** The short hints along the bottom, for where the focus is. */
 export const HINTS = {
   sheets: [["↑↓", "move"], ["Enter", "open"], ["/", "find"], ["s", "sets"], ["a", "ask AI"], ["?", "keys"]],
-  sets: [["↑↓", "move"], ["Enter", "open this set"], ["Esc", "back to the sheets"], ["s", "hide"]],
+  sets: [["↑↓", "move"], ["Enter", "open this set"], ["Space", "pick to compare"], ["Esc", "back to the sheets"], ["s", "hide"]],
+  compareSets: [["↑↓", "move"], ["Enter", "compare"], ["Space", "pick or unpick"], ["Esc", "clear picks"]],
+  compare: [["↑↓", "changes"], ["[ ]", "prev / next change"], ["M", "cloud on B"], ["a", "ask AI"], ["o", "overlay"], ["l", "lock"], ["z", "zoom to it"], ["Esc", "close compare"], ["?", "keys"]],
   main: [["↑↓", "move"], ["Enter", "open"], ["←", "back"], ["u", "up"], ["z", "zoom to it"], ["a", "ask AI"], ["?", "keys"]],
   markup: [["Drag", "move"], ["Delete", "remove markup"], ["Enter  or  click", "edit text"], ["Esc", "deselect"], ["Tab", "back to lists"]],
   pdf: [["arrows", "pan"], ["+ −", "zoom"], ["f", "fit"], ["z", "zoom to selection"], ["Tab", "back to lists"], ["?", "keys"]],

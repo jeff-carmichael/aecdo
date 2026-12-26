@@ -12,7 +12,7 @@ show me door 105A
 add every door on A101 to doors.xlsx
 ```
 
-It knows what you have open, so "this floor" or "these doors" work.
+Every question carries what's on your screen: the sheet, where you're zoomed in, what's selected, and the markups there. So "this floor" or "these doors" work. While you [compare two sets](app.md#compare-two-sets), it sees the comparison and the change you picked.
 
 ## Set it up
 
