@@ -6,9 +6,11 @@
 // Nobody sees this process's output (on Windows it has no console at all), so each launch writes
 // what it did to ~/.aecdo/app.log.
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
+import { shortcut, startMenuShortcut } from "../src/commands/shortcut.js";
 import { getConfigDir } from "../src/lib/config.js";
 import { embedded } from "../src/lib/embedded.js";
 
@@ -74,25 +76,36 @@ export async function launchApp(): Promise<void> {
   process.on("unhandledRejection", (err) => log(`unhandled rejection: ${describe(err)}`));
   process.on("exit", (code) => log(`exit ${code}`));
 
-  if (process.platform === "win32" && !process.env[CONSOLE_ENV]) {
-    // aecdo.exe is a console program, so Windows gave it a console window (minimized by the
-    // shortcut). Let it go, so only the app's window is left. This used to restart the app without
-    // a console instead, but a process started hidden can't show its window either.
-    try {
-      const { dlopen } = await import("bun:ffi");
-      const kernel32 = dlopen("kernel32.dll", { FreeConsole: { args: [], returns: "i32" } });
-      kernel32.symbols.FreeConsole();
-      kernel32.close();
-    } catch (err) {
-      log(`couldn't close the console: ${describe(err)}`);
-    }
-  }
+  if (process.platform === "win32" && !process.env[CONSOLE_ENV]) await letGoOfConsole();
 
   try {
     await launchWindow(self);
   } catch (err) {
     log(`failed: ${describe(err)}`);
     await inBrowser();
+  }
+}
+
+/**
+ * aecdo.exe is a console program. The Start menu shortcut starts it through aecdo-launcher.exe,
+ * which gives it a console without a window; started any other way (an older shortcut, say), it
+ * has a console window, which it lets go of here. Windows Terminal keeps its window open anyway,
+ * so an older shortcut is also brought up to date for next time.
+ */
+async function letGoOfConsole(): Promise<void> {
+  try {
+    const { dlopen } = await import("bun:ffi");
+    const kernel32 = dlopen("kernel32.dll", { FreeConsole: { args: [], returns: "i32" }, GetConsoleWindow: { args: [], returns: "ptr" } });
+    const hadWindow = kernel32.symbols.GetConsoleWindow() !== null;
+    kernel32.symbols.FreeConsole();
+    kernel32.close();
+    // Awaited: once the window runs, this thread does nothing else until it closes.
+    if (hadWindow && existsSync(startMenuShortcut(process.env, homedir()))) {
+      await shortcut();
+      log("brought the Start menu shortcut up to date");
+    }
+  } catch (err) {
+    log(`couldn't let go of the console or update the shortcut: ${describe(err)}`);
   }
 }
 

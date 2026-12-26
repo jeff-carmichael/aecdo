@@ -115,6 +115,10 @@ code {
   flex: none;
 }
 
+.windows-window .mark {
+  display: none;
+}
+
 .set-title {
   font-weight: 650;
   white-space: nowrap;
